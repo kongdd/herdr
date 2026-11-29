@@ -9,8 +9,8 @@ type Chord=(KeyCode,KeyModifiers);
 pub enum SplitCwd { #[default] Current, Startup }
 #[derive(Default,Deserialize)]
 #[serde(default,deny_unknown_fields)]
-struct File {keys:HashMap<String,String>,split_cwd:SplitCwd}
-pub struct Keys {pub split_cwd:SplitCwd,pub prefix:Chord, bindings:HashMap<(bool,Chord),Action>}
+struct File {keys:HashMap<String,String>,split_cwd:SplitCwd,shell:Option<String>}
+pub struct Keys {pub shell:Option<String>,pub split_cwd:SplitCwd,pub prefix:Chord, bindings:HashMap<(bool,Chord),Action>}
 fn chord(s:&str)->Result<Chord,String>{
  let mut m=KeyModifiers::NONE;let mut k=None;
  for p in s.split('+'){match p.to_ascii_lowercase().as_str(){
@@ -24,7 +24,7 @@ impl Keys{
  pub fn load()->Result<Self,Box<dyn std::error::Error>>{
  let path=std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(config_home).map(|p|p.join("tsplit/config.toml"));
  let mut settings=File::default();if let Some(p)=path{match std::fs::read_to_string(p){Ok(s)=>settings=toml::from_str::<File>(&s)?,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e.into())}}
- let mut keys=Self::parse(settings.keys)?;keys.split_cwd=settings.split_cwd;Ok(keys)
+ let mut keys=Self::parse(settings.keys)?;keys.split_cwd=settings.split_cwd;keys.shell=settings.shell.filter(|s|s!="auto");Ok(keys)
  }
  fn parse(mut o:HashMap<String,String>)->Result<Self,String>{
  let prefix=chord(&o.remove("prefix").unwrap_or("ctrl+b".into()))?;
@@ -32,7 +32,7 @@ impl Keys{
  for (name,default,a) in [("split_right",if cfg!(target_os="macos"){"ctrl+right"}else{"alt+right"},Action::Right),("split_down",if cfg!(target_os="macos"){"ctrl+down"}else{"alt+down"},Action::Down),("split_menu","prefix+m",Action::Menu),("close_pane",if cfg!(target_os="macos"){"ctrl+shift+w"}else{"alt+shift+w"},Action::Close),("focus_left","prefix+h",Action::FocusLeft),("focus_right","prefix+l",Action::FocusRight),("focus_up","prefix+k",Action::FocusUp),("focus_down","prefix+j",Action::FocusDown),("resize_left","prefix+left",Action::ResizeLeft),("resize_right","prefix+right",Action::ResizeRight),("resize_up","prefix+up",Action::ResizeUp),("resize_down","prefix+down",Action::ResizeDown)] {
  let s=o.remove(name).unwrap_or(default.into());if s.is_empty(){continue} let (p,s)=match s.strip_prefix("prefix+"){Some(s)=>(true,s),None=>(false,s.as_str())};let c=chord(s)?;
  if (!p&&c==prefix)||bindings.insert((p,c),a).is_some(){return Err(format!("conflicting binding: {name}"))}
- }if !o.is_empty(){return Err(format!("unknown key settings: {:?}",o.keys()))} Ok(Self{prefix,bindings,split_cwd:SplitCwd::Current})
+ }if !o.is_empty(){return Err(format!("unknown key settings: {:?}",o.keys()))} Ok(Self{prefix,bindings,split_cwd:SplitCwd::Current,shell:None})
  }
  pub fn is_prefix(&self,k:KeyEvent)->bool{event(k)==self.prefix}
  pub fn action(&self,p:bool,k:KeyEvent)->Option<Action>{self.bindings.get(&(p,event(k))).copied()}

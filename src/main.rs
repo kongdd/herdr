@@ -20,12 +20,12 @@ struct Menu{x:u16,y:u16,selected:usize}
 impl Menu{
  fn rect(&self,a:Rect)->Rect{let w=34.min(a.width);let h=5.min(a.height);Rect::new(self.x.min(a.right().saturating_sub(w)),self.y.min(a.bottom().saturating_sub(h)),w,h)}
 }
-fn split(layout:&mut TileLayout,panes:&mut HashMap<PaneId,Pane>,area:Rect,d:Direction,mode:SplitCwd,startup:&std::path::Path)->Result<()>{
+fn split(layout:&mut TileLayout,panes:&mut HashMap<PaneId,Pane>,area:Rect,d:Direction,mode:SplitCwd,startup:&std::path::Path,shell:Option<&str>)->Result<()>{
  let focused=layout.focused();
  if let Some((rs,index))=layout.panes_after_split(area,focused,d,0.5){
  if rs.iter().all(|r|r.rect.width>=6&&r.rect.height>=4){
  let cwd=match mode{SplitCwd::Current=>panes[&focused].cwd().unwrap_or_else(||startup.to_path_buf()),SplitCwd::Startup=>startup.to_path_buf()};
- let pane=Pane::new_at(inner(rs[index].rect),&cwd)?;
+ let pane=Pane::new_with_shell(inner(rs[index].rect),&cwd,shell)?;
  if let Some(id)=layout.split_pane(focused,d,0.5){panes.insert(id,pane);layout.focus_pane(id);}
  }}
  Ok(())
@@ -35,7 +35,7 @@ fn main()->Result<()>{
  execute!(io::stdout(),EnterAlternateScreen,EnableBracketedPaste,EnableMouseCapture)?;
  let mut ui=Terminal::new(CrosstermBackend::new(io::stdout()))?;
  let (mut layout,id)=TileLayout::new();let s=ui.size()?;
- let mut panes=HashMap::from([(id,Pane::new_at(inner(Rect::new(0,0,s.width,s.height)),&startup)?)]);
+ let mut panes=HashMap::from([(id,Pane::new_with_shell(inner(Rect::new(0,0,s.width,s.height)),&startup,keys.shell.as_deref())?)]);
  let mut prefix=false;let mut menu:Option<Menu>=None;
  loop{
  let s=ui.size()?;let area=Rect::new(0,0,s.width,s.height);
@@ -70,7 +70,7 @@ fn main()->Result<()>{
  let a=inner(m.rect(area));if contains(a,e.column,e.row)&&e.kind==MouseEventKind::Down(MouseButton::Left){chosen=Some((e.row-a.y) as usize)}else{close=true}
  },_=>{}
  }
- if let Some(i)=chosen{menu=None;match i{0|1=>split(&mut layout,&mut panes,area,if i==0{Direction::Horizontal}else{Direction::Vertical},keys.split_cwd,&startup)?,2=>{if panes.len()==1{return Ok(())}let focused=layout.focused();layout.close_pane(focused);panes.remove(&focused);},_=>{}}}
+ if let Some(i)=chosen{menu=None;match i{0|1=>split(&mut layout,&mut panes,area,if i==0{Direction::Horizontal}else{Direction::Vertical},keys.split_cwd,&startup,keys.shell.as_deref())?,2=>{if panes.len()==1{return Ok(())}let focused=layout.focused();layout.close_pane(focused);panes.remove(&focused);},_=>{}}}
  else if close{menu=None}
  continue
  }
@@ -85,7 +85,7 @@ fn main()->Result<()>{
  let focused=layout.focused();if !prefix&&keys.is_prefix(k){prefix=true;continue}
  let action=keys.action(prefix,k);let was_prefix=std::mem::take(&mut prefix);
  if let Some(a)=action{match a{
- Action::Right|Action::Down=>split(&mut layout,&mut panes,area,if a==Action::Right{Direction::Horizontal}else{Direction::Vertical},keys.split_cwd,&startup)?,
+ Action::Right|Action::Down=>split(&mut layout,&mut panes,area,if a==Action::Right{Direction::Horizontal}else{Direction::Vertical},keys.split_cwd,&startup,keys.shell.as_deref())?,
  Action::Menu=>{if let Some(p)=rects.iter().find(|p|p.id==focused){menu=Some(Menu{x:p.rect.x+1,y:p.rect.y+1,selected:0});}}
  Action::Close=>{if panes.len()==1{return Ok(())}layout.close_pane(focused);panes.remove(&focused);}
  Action::FocusLeft|Action::FocusRight|Action::FocusUp|Action::FocusDown=>{let d=match a{Action::FocusLeft=>NavDirection::Left,Action::FocusRight=>NavDirection::Right,Action::FocusUp=>NavDirection::Up,_=>NavDirection::Down};if let Some(p)=rects.iter().find(|p|p.id==focused){if let Some(id)=layout::find_in_direction(p,d,&rects){layout.focus_pane(id)}}}

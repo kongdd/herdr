@@ -10,10 +10,11 @@ pub struct Pane {
 }
 impl Pane{
  pub fn new(area:Rect)->Result<Self>{Self::new_at(area,&std::env::current_dir()?)}
- pub fn new_at(area:Rect,cwd:&Path)->Result<Self>{
+ pub fn new_at(area:Rect,cwd:&Path)->Result<Self>{Self::new_with_shell(area,cwd,None)}
+ pub fn new_with_shell(area:Rect,cwd:&Path,shell:Option<&str>)->Result<Self>{
  let (w,h)=(area.width.max(1),area.height.max(1));
  let pair=native_pty_system().openpty(PtySize{rows:h,cols:w,pixel_width:0,pixel_height:0}).map_err(|e|e.to_string())?;
- let mut cmd=default_shell();cmd.env("TERM",ghostty::TERM);cmd.env("COLORTERM","truecolor");cmd.cwd(cwd);
+ let mut cmd=shell.map(CommandBuilder::new).unwrap_or_else(default_shell);cmd.env("TERM",ghostty::TERM);cmd.env("COLORTERM","truecolor");cmd.cwd(cwd);
  let mut terminal=Terminal::new(w,h,10000)?;let render=RenderState::new()?;
  let mut reader=pair.master.try_clone_reader().map_err(|e|e.to_string())?;
  let writer=Arc::new(Mutex::new(pair.master.take_writer().map_err(|e|e.to_string())?));
@@ -51,9 +52,32 @@ impl Drop for Pane{fn drop(&mut self){let _=self.child.kill();let _=self.child.w
 
 fn default_shell()->CommandBuilder {
  #[cfg(windows)]
- { CommandBuilder::new_default_prog() }
+ {
+    if let Some(path)=find_powershell(){return CommandBuilder::new(path)}
+    CommandBuilder::new_default_prog()
+ }
  #[cfg(not(windows))]
- { CommandBuilder::new(std::env::var_os("SHELL").unwrap_or_else(||"/bin/sh".into())) }
+ {CommandBuilder::new(unix_shell())}
+}
+#[cfg(windows)]
+fn find_powershell()->Option<PathBuf>{
+ let dirs:Vec<_>=std::env::var_os("PATH").map(|p|std::env::split_paths(&p).collect()).unwrap_or_default();
+ for name in ["pwsh.exe","powershell.exe"]{
+    for dir in &dirs{let p=dir.join(name);if p.is_file(){return Some(p)}}
+    let fallback=if name=="pwsh.exe"{std::env::var_os("ProgramFiles").map(|p|PathBuf::from(p).join("PowerShell/7/pwsh.exe"))}else{std::env::var_os("SystemRoot").map(|p|PathBuf::from(p).join("System32/WindowsPowerShell/v1.0/powershell.exe"))};
+    if let Some(p)=fallback.filter(|p|p.is_file()){return Some(p)}
+ }
+ None
+}
+#[cfg(unix)]
+fn unix_shell()->std::ffi::OsString{
+ use std::os::unix::ffi::OsStrExt;
+ if let Some(s)=std::env::var_os("SHELL").filter(|s|!s.is_empty()){return s}
+ let mut pwd=std::mem::MaybeUninit::<libc::passwd>::uninit();
+ let mut buf=vec![0u8;65536];let mut result=std::ptr::null_mut();
+ let rc=unsafe{libc::getpwuid_r(libc::getuid(),pwd.as_mut_ptr(),buf.as_mut_ptr().cast(),buf.len(),&mut result)};
+ if rc==0&&!result.is_null(){let p=unsafe{pwd.assume_init()};if !p.pw_shell.is_null(){let s=unsafe{std::ffi::CStr::from_ptr(p.pw_shell)};if !s.to_bytes().is_empty(){return std::ffi::OsStr::from_bytes(s.to_bytes()).to_os_string()}}}
+ "/bin/sh".into()
 }
 
 #[cfg(test)]
@@ -61,7 +85,7 @@ mod tests {
  use super::*;
  #[test]
  fn pty_shell_roundtrip_and_resize() {
-    let mut pane=Pane::new(Rect::new(0,0,80,24)).expect("spawn native shell");
+    let mut pane=Pane::new_with_shell(Rect::new(0,0,80,24),&std::env::current_dir().unwrap(),if cfg!(windows){Some("cmd.exe")}else{Some("/bin/sh")}).expect("spawn native shell");
     pane.resize(Rect::new(0,0,60,20)).expect("resize PTY");
     assert_eq!(pane.terminal.cols().unwrap(),60);
     assert_eq!(pane.terminal.rows().unwrap(),20);
@@ -94,7 +118,7 @@ mod cwd_tests{
  fn split_inherits_changed_shell_directory(){
  let root=std::env::current_dir().unwrap();
  let dir=std::fs::canonicalize(std::env::temp_dir()).unwrap();
- let mut pane=Pane::new_at(Rect::new(0,0,80,24),&root).unwrap();
+ let mut pane=Pane::new_with_shell(Rect::new(0,0,80,24),&root,if cfg!(windows){Some("cmd.exe")}else{Some("/bin/sh")}).unwrap();
  #[cfg(windows)]
  let command=format!("cd /d \"{}\"\r",dir.display());
  #[cfg(not(windows))]
@@ -107,7 +131,7 @@ mod cwd_tests{
  assert!(std::time::Instant::now()<deadline,"child shell cwd did not change");
  thread::sleep(std::time::Duration::from_millis(30));
  };
- let mut new_pane=Pane::new_at(Rect::new(0,0,40,24),&observed).unwrap();
+ let mut new_pane=Pane::new_with_shell(Rect::new(0,0,40,24),&observed,if cfg!(windows){Some("cmd.exe")}else{Some("/bin/sh")}).unwrap();
  let deadline=std::time::Instant::now()+std::time::Duration::from_secs(10);
  loop{
  new_pane.pump();
@@ -116,4 +140,20 @@ mod cwd_tests{
  thread::sleep(std::time::Duration::from_millis(30));
  }
  }
+}
+
+#[cfg(all(test,windows))]
+#[test]
+fn powershell_default_and_cwd(){
+ let shell=find_powershell().expect("PowerShell installed on Windows CI");
+ let root=std::env::current_dir().unwrap();
+ let dir=std::fs::canonicalize(std::env::temp_dir()).unwrap();
+ let mut pane=Pane::new_at(Rect::new(0,0,80,24),&root).unwrap();
+ assert!(shell.file_name().unwrap().to_string_lossy().to_lowercase().contains("pwsh")||shell.file_name().unwrap().to_string_lossy().to_lowercase().contains("powershell"));
+ let path=dir.to_string_lossy().replace('\'', "''");
+ pane.send(format!("Set-Location -LiteralPath '{}'; [Environment]::CurrentDirectory = (Get-Location).Path\r",path).as_bytes()).unwrap();
+ let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
+ loop{pane.pump();if pane.cwd().and_then(|p|std::fs::canonicalize(p).ok()).as_ref()==Some(&dir){break}
+ assert!(std::time::Instant::now()<deadline,"PowerShell cwd not observed");
+ thread::sleep(std::time::Duration::from_millis(50));}
 }

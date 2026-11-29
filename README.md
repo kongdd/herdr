@@ -7,6 +7,7 @@ Requires Rust (see rust-toolchain.toml) and Zig 0.16.0. Run `cargo build --relea
 Default splits: Alt+Right / Alt+Down on Windows and Linux; Ctrl+Right / Ctrl+Down on macOS. Right-click a pane or press Ctrl+B then m to open the three-item menu (Split Right, Split Down, Close Pane). Close with Alt+Shift+W on Windows/Linux or Ctrl+Shift+W on macOS; closing the last pane exits tsplit. Ctrl+B then h/j/k/l focuses panes, arrows resize. Configure in `~/.config/tsplit/config.toml` (Windows: `%APPDATA%/tsplit/config.toml`; `XDG_CONFIG_HOME` overrides either). Example:
 
 ```toml
+shell = "auto"
 split_cwd = "current" # or "startup"
 
 [keys]
@@ -19,7 +20,7 @@ close_pane = "ctrl+shift+w"
 
 Original BSP layout, Ghostty VT bindings and vendored libraries are retained; the foreground glue is new. See TSPLIT_PLAN.md for acceptance criteria.
 
-CI builds and tests all three operating systems, including native PTY shell I/O and resize. Windows uses the system default command interpreter (ComSpec).
+CI builds and tests all three operating systems, including native PTY shell I/O and resize. Windows defaults to PowerShell 7 (pwsh.exe), then Windows PowerShell, then ComSpec if neither is installed. Linux/macOS use $SHELL, then the account login shell, then /bin/sh. Set shell to an executable name or absolute path to override auto detection.
 
 ## SSH
 
