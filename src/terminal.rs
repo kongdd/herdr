@@ -1,7 +1,7 @@
 use crate::ghostty::{self,Terminal,RenderState,RowIterator,RowCells,CellWide,CellColor};
 use portable_pty::{native_pty_system,CommandBuilder,MasterPty,Child,PtySize};
 use ratatui::{Frame,layout::Rect,style::{Color,Style,Modifier}};
-use std::{io::{Read,Write},sync::{Arc,Mutex,mpsc::{self,Receiver}},thread};
+use std::{path::{Path,PathBuf},io::{Read,Write},sync::{Arc,Mutex,mpsc::{self,Receiver}},thread};
 type Result<T> = std::result::Result<T,Box<dyn std::error::Error>>;
 pub struct Pane {
  master:Box<dyn MasterPty+Send>,child:Box<dyn Child+Send+Sync>,
@@ -9,10 +9,11 @@ pub struct Pane {
  pub terminal:Terminal, render:RenderState, size:(u16,u16),
 }
 impl Pane{
- pub fn new(area:Rect)->Result<Self>{
+ pub fn new(area:Rect)->Result<Self>{Self::new_at(area,&std::env::current_dir()?)}
+ pub fn new_at(area:Rect,cwd:&Path)->Result<Self>{
  let (w,h)=(area.width.max(1),area.height.max(1));
  let pair=native_pty_system().openpty(PtySize{rows:h,cols:w,pixel_width:0,pixel_height:0}).map_err(|e|e.to_string())?;
- let mut cmd=default_shell();cmd.env("TERM",ghostty::TERM);cmd.env("COLORTERM","truecolor");cmd.cwd(std::env::current_dir()?);
+ let mut cmd=default_shell();cmd.env("TERM",ghostty::TERM);cmd.env("COLORTERM","truecolor");cmd.cwd(cwd);
  let mut terminal=Terminal::new(w,h,10000)?;let render=RenderState::new()?;
  let mut reader=pair.master.try_clone_reader().map_err(|e|e.to_string())?;
  let writer=Arc::new(Mutex::new(pair.master.take_writer().map_err(|e|e.to_string())?));
@@ -22,6 +23,7 @@ impl Pane{
  thread::spawn(move||{let mut buf=[0;8192];loop{match reader.read(&mut buf){Ok(0)=>break,Ok(n)=>if tx.send(buf[..n].to_vec()).is_err(){break},Err(e) if e.kind()==std::io::ErrorKind::Interrupted=>continue,Err(_)=>break}}});
  Ok(Self{master:pair.master,child,writer,rx,terminal,render,size:(w,h)})
  }
+ pub fn cwd(&self)->Option<PathBuf>{self.child.process_id().and_then(crate::cwd::process_cwd).filter(|p|p.is_absolute()&&p.is_dir())}
  pub fn send(&self,b:&[u8])->Result<()>{let mut w=self.writer.lock().map_err(|_|"PTY lock poisoned")?;w.write_all(b)?;w.flush()?;Ok(())}
  pub fn pump(&mut self)->bool{for _ in 0..64{match self.rx.try_recv(){Ok(b)=>self.terminal.write(&b),Err(_)=>break}}self.child.try_wait().ok().flatten().is_some()}
  pub fn resize(&mut self,a:Rect)->Result<()>{let(w,h)=(a.width.max(1),a.height.max(1));if self.size!=(w,h){self.terminal.resize(w,h,0,0)?;self.master.resize(PtySize{rows:h,cols:w,pixel_width:0,pixel_height:0}).map_err(|e|e.to_string())?;self.size=(w,h)}Ok(())}
@@ -82,5 +84,36 @@ mod tests {
        thread::sleep(std::time::Duration::from_millis(30));
     }
     assert!(found,"native PTY did not render expected shell output");
+ }
+}
+
+#[cfg(test)]
+mod cwd_tests{
+ use super::*;
+ #[test]
+ fn split_inherits_changed_shell_directory(){
+ let root=std::env::current_dir().unwrap();
+ let dir=std::fs::canonicalize(std::env::temp_dir()).unwrap();
+ let mut pane=Pane::new_at(Rect::new(0,0,80,24),&root).unwrap();
+ #[cfg(windows)]
+ let command=format!("cd /d \"{}\"\r",dir.display());
+ #[cfg(not(windows))]
+ let command=format!("cd -- '{}'\r",dir.to_string_lossy().replace('\'', "'\\''"));
+ pane.send(command.as_bytes()).unwrap();
+ let deadline=std::time::Instant::now()+std::time::Duration::from_secs(10);
+ let observed=loop{
+ pane.pump();
+ if let Some(path)=pane.cwd(){if std::fs::canonicalize(&path).ok().as_ref()==Some(&dir){break path}}
+ assert!(std::time::Instant::now()<deadline,"child shell cwd did not change");
+ thread::sleep(std::time::Duration::from_millis(30));
+ };
+ let mut new_pane=Pane::new_at(Rect::new(0,0,40,24),&observed).unwrap();
+ let deadline=std::time::Instant::now()+std::time::Duration::from_secs(10);
+ loop{
+ new_pane.pump();
+ if new_pane.cwd().and_then(|p|std::fs::canonicalize(p).ok()).as_ref()==Some(&dir){break}
+ assert!(std::time::Instant::now()<deadline,"new pane did not inherit cwd");
+ thread::sleep(std::time::Duration::from_millis(30));
+ }
  }
 }
