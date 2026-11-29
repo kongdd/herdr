@@ -79,3 +79,49 @@ jobs:
             exit 1
           fi
           gh release create "$tag" packages/* --target "$TESTED_SHA" --title "tsplit v$version" --prerelease --notes "Tested commit: $TESTED_SHA. Linux x86_64, macOS ARM64 and Windows x86_64 passed CI build and automated tests. Real SSH and interactive terminal compatibility are not yet fully verified."
+
+  retire-v012:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Retire superseded v0.1.2 after v0.1.3 is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          if [[ "$version" != "0.1.3" ]]; then exit 0; fi
+          # Verify that the replacement is actually published with every expected asset.
+          gh release view tsplit-v0.1.3 --json isDraft,assets | jq -e '
+            (.isDraft == false) and
+            (([.assets[].name] | sort) == (["SHA256SUMS","tsplit-Linux-X64.tar.gz","tsplit-macOS-ARM64.tar.gz","tsplit-Windows-X64.zip"] | sort))
+          ' >/dev/null
+          # The superseded version had a queued build; stop it so it cannot
+          # recreate the old release after retirement.
+          old_run=46220088642
+          status="$(gh api "repos/$GH_REPO/actions/runs/$old_run" --jq .status)"
+          if [[ "$status" != completed ]]; then
+            gh run cancel "$old_run" || true
+            for i in {1..30}; do
+              status="$(gh api "repos/$GH_REPO/actions/runs/$old_run" --jq .status)"
+              [[ "$status" == completed ]] && break
+              sleep 5
+            done
+            [[ "$status" == completed ]]
+          fi
+          if gh release view tsplit-v0.1.2 >/dev/null 2>&1; then
+            gh release delete tsplit-v0.1.2 --yes
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/tsplit-v0.1.2" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/$GH_REPO/git/refs/tags/tsplit-v0.1.2"
+          fi
+          echo "v0.1.2 retired; v0.1.3 replacement verified."
