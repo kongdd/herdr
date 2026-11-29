@@ -3,6 +3,8 @@ use portable_pty::{native_pty_system,CommandBuilder,MasterPty,Child,PtySize};
 use ratatui::{Frame,layout::Rect,style::{Color,Style,Modifier}};
 use std::{path::{Path,PathBuf},io::{Read,Write},sync::{Arc,Mutex,mpsc::{self,Receiver}},thread};
 type Result<T> = std::result::Result<T,Box<dyn std::error::Error>>;
+#[derive(Debug,Clone,Copy)]
+pub struct ScrollMetrics{pub offset_from_bottom:usize,pub max_offset_from_bottom:usize,pub viewport_rows:usize}
 pub struct Pane {
  master:Box<dyn MasterPty+Send>,child:Box<dyn Child+Send+Sync>,
  writer:Arc<Mutex<Box<dyn Write+Send>>>,rx:Receiver<Vec<u8>>,
@@ -25,6 +27,32 @@ impl Pane{
  let (tx,rx)=mpsc::sync_channel(64);
  thread::spawn(move||{let mut buf=[0;8192];loop{match reader.read(&mut buf){Ok(0)=>break,Ok(n)=>if tx.send(buf[..n].to_vec()).is_err(){break},Err(e) if e.kind()==std::io::ErrorKind::Interrupted=>continue,Err(_)=>break}}});
  Ok(Self{master:pair.master,child,writer,rx,terminal,render,size:(w,h),#[cfg(windows)] cwd_report:Default::default()})
+ }
+ pub fn scroll_metrics(&self)->Option<ScrollMetrics>{
+ let s=self.terminal.scrollbar().ok()?;
+ Some(ScrollMetrics{offset_from_bottom:s.total.saturating_sub(s.offset+s.len),max_offset_from_bottom:s.total.saturating_sub(s.len),viewport_rows:s.len})
+ }
+ pub fn scroll(&mut self,delta:isize){self.terminal.scroll_viewport_delta(delta);}
+ pub fn follow_output(&mut self){self.terminal.scroll_viewport_bottom();}
+ pub fn mouse_tracking(&self)->bool{self.terminal.mouse_tracking_enabled().unwrap_or(false)}
+ pub fn mouse(&self,e:crossterm::event::MouseEvent,a:Rect)->Result<()>{
+ use crossterm::event::{MouseEventKind as K,MouseButton as B,KeyModifiers as M};
+ let (action,button)=match e.kind{
+ K::Down(b)=>(ghostty::MOUSE_ACTION_PRESS,Some(b)),K::Up(b)=>(ghostty::MOUSE_ACTION_RELEASE,Some(b)),K::Drag(b)=>(ghostty::MOUSE_ACTION_MOTION,Some(b)),K::Moved=>(ghostty::MOUSE_ACTION_MOTION,None),
+ K::ScrollUp|K::ScrollDown|K::ScrollLeft|K::ScrollRight=>(ghostty::MOUSE_ACTION_PRESS,None),
+ };
+ let mut encoder=ghostty::MouseEncoder::new()?;encoder.set_from_terminal(&self.terminal);
+ // The retained Herdr cell-coordinate encoder uses one logical pixel per cell.
+ // Pixel reporting needs actual pixel dimensions, unavailable in this TUI.
+ if self.terminal.mode_get(ghostty::MODE_MOUSE_SGR_PIXELS).unwrap_or(false){encoder.set_format(ghostty::MOUSE_FORMAT_SGR);}
+ encoder.set_size(u32::from(a.width.max(1)),u32::from(a.height.max(1)),1,1);
+ let mut event=ghostty::MouseEvent::new()?;event.set_action(action);
+ let button=match e.kind{K::ScrollUp=>Some(ghostty::MOUSE_BUTTON_WHEEL_UP),K::ScrollDown=>Some(ghostty::MOUSE_BUTTON_WHEEL_DOWN),K::ScrollLeft=>Some(ghostty::MOUSE_BUTTON_WHEEL_LEFT),K::ScrollRight=>Some(ghostty::MOUSE_BUTTON_WHEEL_RIGHT),_=>button.map(|b|match b{B::Left=>ghostty::MOUSE_BUTTON_LEFT,B::Right=>ghostty::MOUSE_BUTTON_RIGHT,B::Middle=>ghostty::MOUSE_BUTTON_MIDDLE})};
+ if let Some(b)=button{event.set_button(b)}
+ let mut mods=0;
+ for (m,g) in [(M::SHIFT,ghostty::MOD_SHIFT),(M::CONTROL,ghostty::MOD_CTRL),(M::ALT,ghostty::MOD_ALT),(M::SUPER,ghostty::MOD_SUPER)]{if e.modifiers.contains(m){mods|=g;}}
+ event.set_mods(mods);event.set_position(f32::from(e.column.saturating_sub(a.x).min(a.width.saturating_sub(1))),f32::from(e.row.saturating_sub(a.y).min(a.height.saturating_sub(1))));
+ self.send(&encoder.encode(&event)?)
  }
  pub fn cwd(&self)->Option<PathBuf>{
  #[cfg(windows)] if let Some(p)=self.cwd_report.latest().filter(|p|p.is_dir()){return Some(p.to_path_buf())}

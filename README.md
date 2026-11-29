@@ -4,7 +4,7 @@ Minimal foreground terminal splitter derived from Herdr 0.9.5 (Apache-2.0). No d
 
 Requires Rust (see rust-toolchain.toml) and Zig 0.16.0. Run `cargo build --release` and `target/release/tsplit` (Windows: `target/release/tsplit.exe`). Automated tests and release builds cover all three platforms; interactive SSH compatibility still requires manual acceptance.
 
-Default splits: Alt+Right / Alt+Down on Windows and Linux; Ctrl+Right / Ctrl+Down on macOS. Right-click a pane or press Ctrl+B then m to open the four-item menu (Split Right, Split Down, Close Pane, Quit tsplit). Close with Alt+Shift+W on Windows/Linux or Ctrl+Shift+W on macOS; closing the last pane exits tsplit. Quit all panes with Alt+Shift+Q on Windows/Linux or Ctrl+Shift+Q on macOS. Press Y or click Quit to confirm; Esc, N or Enter cancels. Quitting returns to the parent shell when launched from one, and terminates the foreground SSH command if launched directly with ssh -t. Ctrl+B then h/j/k/l focuses panes, arrows resize. Configure in `~/.config/tsplit/config.toml` (Windows: `%APPDATA%/tsplit/config.toml`; `XDG_CONFIG_HOME` overrides either). Example:
+Default splits: Alt+Right / Alt+Down on Windows and Linux; Ctrl+Right / Ctrl+Down on macOS. Right-click a pane or press Ctrl+B then m to open the six-item menu (Split Right, Split Down, Maximize/Restore Pane, Equalize Panes, Close Pane, Quit tsplit). Close with Alt+Shift+W on Windows/Linux or Ctrl+Shift+W on macOS; closing the last pane exits tsplit. Quit all panes with Alt+Shift+Q on Windows/Linux or Ctrl+Shift+Q on macOS. Press Y or click Quit to confirm; Esc, N or Enter cancels. Quitting returns to the parent shell when launched from one, and terminates the foreground SSH command if launched directly with ssh -t. Ctrl+B then h/j/k/l focuses panes, arrows resize. Configure in `~/.config/tsplit/config.toml` (Windows: `%APPDATA%/tsplit/config.toml`; `XDG_CONFIG_HOME` overrides either). Example:
 
 ```toml
 shell = "auto"
@@ -17,6 +17,8 @@ split_down = "ctrl+down"
 split_menu = "prefix+m"
 close_pane = "ctrl+shift+w"
 quit = "ctrl+shift+q"
+zoom = "ctrl+shift+m"
+equalize = "ctrl+shift+e"
 ```
 
 Original BSP layout, Ghostty VT bindings and vendored libraries are retained; the foreground glue is new. See TSPLIT_PLAN.md for acceptance criteria.
@@ -32,3 +34,7 @@ New splits inherit the focused shell's current working directory by default, inc
 ## Releases
 
 The release job reads the version from Cargo.toml and publishes a new prerelease only after all three platforms pass tests and release builds. Bump the package version for a new release. Existing release assets are never overwritten.
+
+## Pane interaction
+
+Drag an internal border to resize; double-click it to reset that split to 50:50. Maximize/restore the focused pane with Alt+Shift+M (macOS: Ctrl+Shift+M); other panes keep running. Equalize Panes resets each BSP split to 50:50 (Alt+Shift+E or Ctrl+Shift+E). Mouse wheel scrolls three lines through the pane's existing Ghostty history. Drag left mouse button to select and copy on release. Local copy uses system clipboard helpers, remote SSH uses OSC 52 (terminal must allow it). Applications that request mouse tracking receive mouse events; hold Shift to select or scroll locally instead. Right click remains the tsplit menu. Pixel-accurate mouse reporting is not supported. Menus, scrollback and selection reuse the original Herdr BSP, Ghostty VT and selection algorithms, without the Herdr client/server layer. Interactive mouse/clipboard compatibility still needs manual verification.
