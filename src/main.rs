@@ -17,7 +17,7 @@ fn inner(a:Rect)->Rect{Rect::new(a.x.saturating_add(1),a.y.saturating_add(1),a.w
 fn contains(a:Rect,x:u16,y:u16)->bool{x>=a.x&&y>=a.y&&x<a.right()&&y<a.bottom()}
 struct Menu{x:u16,y:u16,selected:usize}
 impl Menu{
- fn rect(&self,a:Rect)->Rect{let w=34.min(a.width);let h=4.min(a.height);Rect::new(self.x.min(a.right().saturating_sub(w)),self.y.min(a.bottom().saturating_sub(h)),w,h)}
+ fn rect(&self,a:Rect)->Rect{let w=34.min(a.width);let h=5.min(a.height);Rect::new(self.x.min(a.right().saturating_sub(w)),self.y.min(a.bottom().saturating_sub(h)),w,h)}
 }
 fn split(layout:&mut TileLayout,panes:&mut HashMap<PaneId,Pane>,area:Rect,d:Direction)->Result<()>{
  let focused=layout.focused();
@@ -48,7 +48,7 @@ fn main()->Result<()>{
  }
  if let Some(m)=&menu{
  let a=m.rect(area);f.render_widget(Clear,a);f.render_widget(Block::default().title(" Split ").borders(Borders::ALL),a);
- let b=inner(a);for (i,(label,action)) in [("Split Right",Action::Right),("Split Down",Action::Down)].into_iter().enumerate(){
+ let b=inner(a);for (i,(label,action)) in [("Split Right",Action::Right),("Split Down",Action::Down),("Close Pane",Action::Close)].into_iter().enumerate(){
  if i>=b.height as usize{break}
  let style=if m.selected==i{Style::default().fg(Color::Black).bg(Color::White)}else{Style::default()};
  f.render_widget(Paragraph::new(format!("{label}  {}",keys.label(action))).style(style),Rect::new(b.x,b.y+i as u16,b.width,1));
@@ -60,14 +60,15 @@ fn main()->Result<()>{
  let mut chosen=None;let mut close=false;
  match ev{
  Event::Key(k) if k.kind!=KeyEventKind::Release=>match k.code{
- KeyCode::Up|KeyCode::Down|KeyCode::Tab=>m.selected=1-m.selected,
+ KeyCode::Up=>m.selected=(m.selected+2)%3,
+ KeyCode::Down|KeyCode::Tab=>m.selected=(m.selected+1)%3,
  KeyCode::Enter=>chosen=Some(m.selected),KeyCode::Esc=>close=true,_=>{}
  },
  Event::Mouse(e) if matches!(e.kind,MouseEventKind::Down(_))=>{
  let a=inner(m.rect(area));if contains(a,e.column,e.row)&&e.kind==MouseEventKind::Down(MouseButton::Left){chosen=Some((e.row-a.y) as usize)}else{close=true}
  },_=>{}
  }
- if let Some(i)=chosen{menu=None;if i<2{split(&mut layout,&mut panes,area,if i==0{Direction::Horizontal}else{Direction::Vertical})?;}}
+ if let Some(i)=chosen{menu=None;match i{0|1=>split(&mut layout,&mut panes,area,if i==0{Direction::Horizontal}else{Direction::Vertical})?,2=>{if panes.len()==1{return Ok(())}let focused=layout.focused();layout.close_pane(focused);panes.remove(&focused);},_=>{}}}
  else if close{menu=None}
  continue
  }
