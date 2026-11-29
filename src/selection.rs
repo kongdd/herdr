@@ -13,7 +13,7 @@
 //! coordinates. That keeps selection stable while the pane scrolls.
 
 use ratatui::layout::Rect;
-use std::{ffi::OsStr,io::Write};
+use std::{ffi::OsStr, io::Write};
 
 use crate::{layout::PaneId, terminal::ScrollMetrics};
 
@@ -48,38 +48,20 @@ impl<P> Selection<P> {
     /// make anything visible yet — the user might just be clicking.
     pub fn anchor(pane_id: P, viewport_row: u16, col: u16, metrics: Option<ScrollMetrics>) -> Self {
         let anchor = (absolute_row_for_viewport_row(viewport_row, metrics), col);
-        Self {
-            pane_id,
-            anchor,
-            cursor: anchor,
-            phase: Phase::Anchored,
-        }
+        Self { pane_id, anchor, cursor: anchor, phase: Phase::Anchored }
     }
 
     pub(crate) fn absolute_anchor(pane_id: P, anchor: (u32, u16)) -> Self {
-        Self {
-            pane_id,
-            anchor,
-            cursor: anchor,
-            phase: Phase::Anchored,
-        }
+        Self { pane_id, anchor, cursor: anchor, phase: Phase::Anchored }
     }
 
     pub(crate) fn absolute_range(pane_id: P, anchor: (u32, u16), cursor: (u32, u16)) -> Self {
-        Self {
-            pane_id,
-            anchor,
-            cursor,
-            phase: Phase::Dragging,
-        }
+        Self { pane_id, anchor, cursor, phase: Phase::Dragging }
     }
 
     pub(crate) fn line_range(pane_id: P, anchor_row: u32, cursor_row: u32, end_col: u16) -> Self {
-        let (anchor_col, cursor_col) = if anchor_row <= cursor_row {
-            (0, end_col)
-        } else {
-            (end_col, 0)
-        };
+        let (anchor_col, cursor_col) =
+            if anchor_row <= cursor_row { (0, end_col) } else { (end_col, 0) };
         Self {
             pane_id,
             anchor: (anchor_row, anchor_col),
@@ -99,14 +81,10 @@ impl<P> Selection<P> {
     ) -> (u16, u16) {
         let viewport_row = viewport_row_for_absolute_row(self.anchor.0, metrics);
         // Convert pane-relative to screen coordinates, then clamp.
-        let row = (viewport_row.saturating_add(pane_inner.y)).clamp(
-            pane_inner.y,
-            pane_inner.y + pane_inner.height.saturating_sub(1),
-        );
-        let col = (self.anchor.1.saturating_add(pane_inner.x)).clamp(
-            pane_inner.x,
-            pane_inner.x + pane_inner.width.saturating_sub(1),
-        );
+        let row = (viewport_row.saturating_add(pane_inner.y))
+            .clamp(pane_inner.y, pane_inner.y + pane_inner.height.saturating_sub(1));
+        let col = (self.anchor.1.saturating_add(pane_inner.x))
+            .clamp(pane_inner.x, pane_inner.x + pane_inner.width.saturating_sub(1));
         (row, col)
     }
 
@@ -213,26 +191,12 @@ impl<P> Selection<P> {
             }
         };
         if start_row == end_row {
-            rects[0] = rect(
-                start_row,
-                start_row.saturating_add(1),
-                start_col,
-                end_col.saturating_add(1),
-            );
+            rects[0] =
+                rect(start_row, start_row.saturating_add(1), start_col, end_col.saturating_add(1));
         } else {
-            rects[0] = rect(
-                start_row,
-                start_row.saturating_add(1),
-                start_col,
-                inner.width,
-            );
+            rects[0] = rect(start_row, start_row.saturating_add(1), start_col, inner.width);
             rects[1] = rect(start_row.saturating_add(1), end_row, 0, inner.width);
-            rects[2] = rect(
-                end_row,
-                end_row.saturating_add(1),
-                0,
-                end_col.saturating_add(1),
-            );
+            rects[2] = rect(end_row, end_row.saturating_add(1), 0, end_col.saturating_add(1));
         }
         rects
     }
@@ -261,11 +225,7 @@ impl<P> Selection<P> {
 
 fn viewport_top_row(metrics: Option<ScrollMetrics>) -> u32 {
     metrics
-        .map(|metrics| {
-            metrics
-                .max_offset_from_bottom
-                .saturating_sub(metrics.offset_from_bottom)
-        })
+        .map(|metrics| metrics.max_offset_from_bottom.saturating_sub(metrics.offset_from_bottom))
         .unwrap_or(0) as u32
 }
 
@@ -278,24 +238,16 @@ fn absolute_row_for_viewport_row(viewport_row: u16, metrics: Option<ScrollMetric
 }
 
 fn viewport_row_for_absolute_row(absolute_row: u32, metrics: Option<ScrollMetrics>) -> u16 {
-    absolute_row
-        .saturating_sub(viewport_top_row(metrics))
-        .try_into()
-        .unwrap_or(0)
+    absolute_row.saturating_sub(viewport_top_row(metrics)).try_into().unwrap_or(0)
 }
 
 fn clamp_to_pane(screen_col: u16, screen_row: u16, pane_inner: Rect) -> (u16, u16) {
-    let clamped_col = screen_col.clamp(
-        pane_inner.x,
-        pane_inner.x + pane_inner.width.saturating_sub(1),
-    );
-    let clamped_row = screen_row.clamp(
-        pane_inner.y,
-        pane_inner.y + pane_inner.height.saturating_sub(1),
-    );
+    let clamped_col =
+        screen_col.clamp(pane_inner.x, pane_inner.x + pane_inner.width.saturating_sub(1));
+    let clamped_row =
+        screen_row.clamp(pane_inner.y, pane_inner.y + pane_inner.height.saturating_sub(1));
     (clamped_row - pane_inner.y, clamped_col - pane_inner.x)
 }
-
 
 fn osc52_sequence(bytes: &[u8]) -> String {
     use base64::Engine;
@@ -353,45 +305,73 @@ fn should_prefer_osc52() -> bool {
     )
 }
 
-
-pub fn copy_text(text:&str)->bool{
- if text.is_empty(){return false}
- if !should_prefer_osc52() && native_copy(text){return true}
- let mut out=std::io::stdout().lock();
- out.write_all(osc52_sequence(text.as_bytes()).as_bytes()).is_ok()&&out.flush().is_ok()
+pub fn copy_text(text: &str) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    if !should_prefer_osc52() && native_copy(text) {
+        return true;
+    }
+    let mut out = std::io::stdout().lock();
+    out.write_all(osc52_sequence(text.as_bytes()).as_bytes()).is_ok() && out.flush().is_ok()
 }
-fn native_copy(text:&str)->bool{
- use std::process::{Command,Stdio};
- #[cfg(target_os="macos")]
- let commands:&[(&str,&[&str])]=&[("pbcopy",&[])];
- #[cfg(windows)]
- let commands:&[(&str,&[&str])]=&[("clip.exe",&[])];
- #[cfg(all(unix,not(target_os="macos")))]
- let commands:&[(&str,&[&str])]=&[("wl-copy",&[]),("xclip",&["-selection","clipboard"]),("xsel",&["--clipboard","--input"])];
- #[cfg(windows)]
- let bytes:Vec<u8>=std::iter::once(0xfeffu16).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect();
- #[cfg(not(windows))]
- let bytes=text.as_bytes();
- for (prog,args) in commands{
- if let Ok(mut child)=Command::new(prog).args(*args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn(){
- let ok=child.stdin.take().is_some_and(|mut stdin|stdin.write_all(&bytes).is_ok());
- if ok&&child.wait().is_ok_and(|s|s.success()){return true}
- let _=child.kill();let _=child.wait();
- }
- }
- false
+fn native_copy(text: &str) -> bool {
+    use std::process::{Command, Stdio};
+    #[cfg(target_os = "macos")]
+    let commands: &[(&str, &[&str])] = &[("pbcopy", &[])];
+    #[cfg(windows)]
+    let commands: &[(&str, &[&str])] = &[("clip.exe", &[])];
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let commands: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    #[cfg(windows)]
+    let bytes: Vec<u8> =
+        std::iter::once(0xfeffu16).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    #[cfg(not(windows))]
+    let bytes = text.as_bytes();
+    for (prog, args) in commands {
+        if let Ok(mut child) = Command::new(prog)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            let ok = child.stdin.take().is_some_and(|mut stdin| stdin.write_all(&bytes).is_ok());
+            if ok && child.wait().is_ok_and(|s| s.success()) {
+                return true;
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+    false
 }
 #[cfg(test)]
-mod tests{
- use super::*;
- #[test]fn selection_stays_on_absolute_rows_when_scrolled(){
- let metrics=|offset|Some(ScrollMetrics{offset_from_bottom:offset,max_offset_from_bottom:20,viewport_rows:8});
- let rect=Rect::new(2,3,10,8);
- let mut s=Selection::anchor(PaneId::from_raw(0),1,2,metrics(5));
- s.drag(7,6,rect,metrics(5));
- assert!(s.finish());assert_eq!(s.ordered_cells(),((16,2),(18,5)));
- assert!(s.contains(3,2,metrics(7)));
- assert!(!s.contains(2,2,metrics(7)));
- }
- #[test]fn osc52_unicode(){assert_eq!(osc52_sequence("你好".as_bytes()),"\x1b]52;c;5L2g5aW9\x07");}
+mod tests {
+    use super::*;
+    #[test]
+    fn selection_stays_on_absolute_rows_when_scrolled() {
+        let metrics = |offset| {
+            Some(ScrollMetrics {
+                offset_from_bottom: offset,
+                max_offset_from_bottom: 20,
+                viewport_rows: 8,
+            })
+        };
+        let rect = Rect::new(2, 3, 10, 8);
+        let mut s = Selection::anchor(PaneId::from_raw(0), 1, 2, metrics(5));
+        s.drag(7, 6, rect, metrics(5));
+        assert!(s.finish());
+        assert_eq!(s.ordered_cells(), ((16, 2), (18, 5)));
+        assert!(s.contains(3, 2, metrics(7)));
+        assert!(!s.contains(2, 2, metrics(7)));
+    }
+    #[test]
+    fn osc52_unicode() {
+        assert_eq!(osc52_sequence("你好".as_bytes()), "\x1b]52;c;5L2g5aW9\x07");
+    }
 }

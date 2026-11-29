@@ -106,10 +106,7 @@ fn quiet_png_forwarding_retains_exact_payload_without_pixel_decode() {
     assert_eq!(placements.len(), 1);
     assert_eq!(placements[0].format, KittyImageFormat::Png);
     assert_eq!(placements[0].data, bytes);
-    assert_eq!(
-        (placements[0].image_width, placements[0].image_height),
-        (32, 16)
-    );
+    assert_eq!((placements[0].image_width, placements[0].image_height), (32, 16));
     assert_eq!(PNG_DECODE_CALLS.get(), before);
 }
 
@@ -197,11 +194,7 @@ fn response_bearing_png_and_queries_keep_full_validation() {
             )
             .as_bytes(),
         );
-        assert_eq!(
-            PNG_DECODE_CALLS.get(),
-            before + 1,
-            "action {action}, quiet {quiet}"
-        );
+        assert_eq!(PNG_DECODE_CALLS.get(), before + 1, "action {action}, quiet {quiet}");
         let placements = terminal.kitty_image_placements().unwrap();
         if action == 'q' {
             assert!(placements.is_empty());
@@ -219,11 +212,7 @@ fn chunked_png_forwarding_inherits_quiet_mode() {
     let split = (encoded.len() / 8) * 4;
     let before = PNG_DECODE_CALLS.get();
     terminal.write(
-        format!(
-            "\x1b_Ga=T,f=100,i=7,c=4,r=1,q=2,m=1;{}\x1b\\",
-            &encoded[..split]
-        )
-        .as_bytes(),
+        format!("\x1b_Ga=T,f=100,i=7,c=4,r=1,q=2,m=1;{}\x1b\\", &encoded[..split]).as_bytes(),
     );
     assert!(terminal.kitty_image_placements().unwrap().is_empty());
     terminal.write(format!("\x1b_Gm=0;{}\x1b\\", &encoded[split..]).as_bytes());

@@ -19,10 +19,7 @@ fn clone_native_image_source(
     _destination: &File,
     _expected_len: usize,
 ) -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "native source cloning requires Linux",
-    ))
+    Err(io::Error::new(io::ErrorKind::Unsupported, "native source cloning requires Linux"))
 }
 
 // Herdr's default log filter is `herdr=info`; keep these warnings under its target.
@@ -82,10 +79,7 @@ impl Reservation {
         }
         state.objects += 1;
         state.bytes += len;
-        Ok(Self {
-            budget: Arc::clone(budget),
-            len,
-        })
+        Ok(Self { budget: Arc::clone(budget), len })
     }
 }
 
@@ -135,10 +129,7 @@ impl FileStore {
     /// The caller keeps the borrowed descriptor alive throughout this call.
     pub fn snapshot(&self, source_fd: i64, expected_len: usize) -> io::Result<OwnedExport> {
         if expected_len == 0 || expected_len > MAX_EXPORT_BYTES || !expected_len.is_multiple_of(4) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "invalid native RGBA length",
-            ));
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid native RGBA length"));
         }
         let budget = self.native_budget.as_ref().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "not a native source store")
@@ -148,18 +139,11 @@ impl FileStore {
         let id = self.next_fingerprint.fetch_add(1, Ordering::Relaxed);
         let path = generation.source.join(format!("native-{id}.rgba"));
         let destination = create_export(&path)?;
-        let file = ExportFile {
-            path,
-            _generation: generation,
-        };
+        let file = ExportFile { path, _generation: generation };
         clone_native_image_source(source_fd, &destination, expected_len)?;
         drop(destination);
         let lease = self.lease(&file.path, expected_len)?;
-        Ok(OwnedExport {
-            lease,
-            _file: file,
-            _reservation: Some(reservation),
-        })
+        Ok(OwnedExport { lease, _file: file, _reservation: Some(reservation) })
     }
 
     // Not test-gated: herdr's own tests use it, and a dependency's cfg(test) is off.
@@ -206,18 +190,11 @@ impl FileStore {
         let id = self.next_fingerprint.fetch_add(1, Ordering::Relaxed);
         let path = generation.source.join(format!("decoded-{id}.rgba"));
         let mut writer = create_export(&path)?;
-        let file = ExportFile {
-            path,
-            _generation: generation,
-        };
+        let file = ExportFile { path, _generation: generation };
         writer.write_all(data)?;
         drop(writer);
         let lease = self.lease(&file.path, data.len())?;
-        Ok(OwnedExport {
-            lease,
-            _file: file,
-            _reservation: reservation,
-        })
+        Ok(OwnedExport { lease, _file: file, _reservation: reservation })
     }
 
     fn generation(&self) -> io::Result<Arc<Generation>> {
@@ -303,10 +280,7 @@ impl Lease {
 
     fn read_into(&self, data: &mut [u8]) -> io::Result<()> {
         if data.len() != self.len {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "incorrect output length",
-            ));
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "incorrect output length"));
         }
         let _keep_generation_alive = &self.generation;
         validate_path_identity(&self.path, &self.metadata)?;
@@ -386,10 +360,7 @@ fn create_generation(base: &Path) -> io::Result<Generation> {
     #[cfg(not(unix))]
     {
         let _ = base;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "file-backed pane graphics require Unix",
-        ))
+        Err(io::Error::new(io::ErrorKind::Unsupported, "file-backed pane graphics require Unix"))
     }
     #[cfg(unix)]
     {
@@ -519,10 +490,7 @@ fn create_export(path: &Path) -> io::Result<File> {
 fn open_no_follow(path: &Path) -> io::Result<File> {
     #[cfg(unix)]
     {
-        OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(path)
+        OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)
     }
     #[cfg(not(unix))]
     {
@@ -594,10 +562,7 @@ fn invalid(message: &str) -> io::Error {
 
 #[cfg(unix)]
 fn invalid_path() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        "invalid pane graphics source path",
-    )
+    io::Error::new(io::ErrorKind::PermissionDenied, "invalid pane graphics source path")
 }
 
 #[cfg(all(test, unix))]
@@ -620,12 +585,8 @@ mod tests {
 
     fn frame(store: &FileStore, name: &str, data: &[u8]) -> PathBuf {
         let path = store.source_directory().unwrap().join(name);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(FILE_MODE)
-            .open(&path)
-            .unwrap();
+        let mut file =
+            OpenOptions::new().write(true).create_new(true).mode(FILE_MODE).open(&path).unwrap();
         file.write_all(data).unwrap();
         path
     }
@@ -688,22 +649,8 @@ mod tests {
         }
         assert!(!store.is_initialized());
         assert!(store.snapshot(-1, 4).is_err());
-        assert_eq!(
-            store
-                .native_budget
-                .as_ref()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .objects,
-            0
-        );
-        assert_eq!(
-            fs::read_dir(store.source_directory().unwrap())
-                .unwrap()
-                .count(),
-            0
-        );
+        assert_eq!(store.native_budget.as_ref().unwrap().lock().unwrap().objects, 0);
+        assert_eq!(fs::read_dir(store.source_directory().unwrap()).unwrap().count(), 0);
     }
 
     #[test]
@@ -712,11 +659,7 @@ mod tests {
         use std::os::fd::AsRawFd;
         let store = FileStore::native_sources();
         let path = frame(&store, "producer", &vec![7; 4096]);
-        let mut producer = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&path)
-            .unwrap();
+        let mut producer = OpenOptions::new().read(true).write(true).open(&path).unwrap();
         producer.seek(SeekFrom::Start(13)).unwrap();
         assert!(store.snapshot(producer.as_raw_fd() as i64, 4).is_err());
         let result = store.snapshot(producer.as_raw_fd() as i64, 4096);
@@ -739,22 +682,8 @@ mod tests {
                         ),
                     "{err}"
                 );
-                assert_eq!(
-                    fs::read_dir(store.source_directory().unwrap())
-                        .unwrap()
-                        .count(),
-                    1
-                );
-                assert_eq!(
-                    store
-                        .native_budget
-                        .as_ref()
-                        .unwrap()
-                        .lock()
-                        .unwrap()
-                        .objects,
-                    0
-                );
+                assert_eq!(fs::read_dir(store.source_directory().unwrap()).unwrap().count(), 1);
+                assert_eq!(store.native_budget.as_ref().unwrap().lock().unwrap().objects, 0);
                 return;
             }
         };
@@ -777,12 +706,8 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let Ok(mut producer) = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .mode(FILE_MODE)
-            .open(&path)
+        let Ok(mut producer) =
+            OpenOptions::new().read(true).write(true).create_new(true).mode(FILE_MODE).open(&path)
         else {
             return;
         };
@@ -790,22 +715,8 @@ mod tests {
         fs::remove_file(path).unwrap();
         let store = FileStore::native_sources();
         assert!(store.snapshot(producer.as_raw_fd() as i64, 4).is_err());
-        assert_eq!(
-            fs::read_dir(store.source_directory().unwrap())
-                .unwrap()
-                .count(),
-            0
-        );
-        assert_eq!(
-            store
-                .native_budget
-                .as_ref()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .objects,
-            0
-        );
+        assert_eq!(fs::read_dir(store.source_directory().unwrap()).unwrap().count(), 0);
+        assert_eq!(store.native_budget.as_ref().unwrap().lock().unwrap().objects, 0);
     }
 
     #[test]
@@ -821,10 +732,7 @@ mod tests {
         assert_eq!(second.lease.copy_rgba().unwrap(), data);
         assert_ne!(first.path(), second.path());
         assert_ne!(first.fingerprint(), second.fingerprint());
-        assert_eq!(
-            first.path().parent().unwrap(),
-            store.source_directory().unwrap()
-        );
+        assert_eq!(first.path().parent().unwrap(), store.source_directory().unwrap());
         validate_metadata(&fs::metadata(first.path()).unwrap(), 4).unwrap();
         let path = first.path().to_owned();
         drop(first);
@@ -858,12 +766,7 @@ mod tests {
         let collision = frame(&store, "decoded-1.rgba", &[7, 8]);
         assert!(store.export(&[1, 2, 3, 4]).is_err());
         assert_eq!(fs::read(&collision).unwrap(), [7, 8]);
-        assert_eq!(
-            fs::read_dir(store.source_directory().unwrap())
-                .unwrap()
-                .count(),
-            1
-        );
+        assert_eq!(fs::read_dir(store.source_directory().unwrap()).unwrap().count(), 1);
         let export = store.export(&[1, 2, 3, 4]).unwrap();
         assert_ne!(export.path(), collision);
         drop(export);
@@ -878,10 +781,7 @@ mod tests {
         let path = generation.source.join("partial.rgba");
         let result = (|| -> io::Result<()> {
             let mut writer = create_export(&path)?;
-            let _cleanup = ExportFile {
-                path: path.clone(),
-                _generation: generation,
-            };
+            let _cleanup = ExportFile { path: path.clone(), _generation: generation };
             writer.write_all(&[1, 2])?;
             drop(writer);
             store.lease(&path, 4)?;
@@ -992,11 +892,8 @@ mod tests {
         ));
         let invalid_source = invalid_generation.join("source");
         fs::create_dir_all(&invalid_source).unwrap();
-        fs::set_permissions(
-            &invalid_generation,
-            fs::Permissions::from_mode(DIRECTORY_MODE),
-        )
-        .unwrap();
+        fs::set_permissions(&invalid_generation, fs::Permissions::from_mode(DIRECTORY_MODE))
+            .unwrap();
         fs::set_permissions(&invalid_source, fs::Permissions::from_mode(DIRECTORY_MODE)).unwrap();
         let invalid_path = invalid_source.join("frame");
         let mut file = OpenOptions::new()

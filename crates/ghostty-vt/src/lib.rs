@@ -375,11 +375,7 @@ pub struct RgbColor {
 
 impl From<ffi::GhosttyColorRgb> for RgbColor {
     fn from(value: ffi::GhosttyColorRgb) -> Self {
-        Self {
-            r: value.r,
-            g: value.g,
-            b: value.b,
-        }
+        Self { r: value.r, g: value.g, b: value.b }
     }
 }
 
@@ -566,11 +562,7 @@ unsafe extern "C" fn write_pty_trampoline(
     let Some(callback) = state.write_pty.as_mut() else {
         return;
     };
-    let bytes = if len == 0 {
-        &[]
-    } else {
-        unsafe { slice::from_raw_parts(data, len) }
-    };
+    let bytes = if len == 0 { &[] } else { unsafe { slice::from_raw_parts(data, len) } };
     callback(bytes);
 }
 
@@ -788,11 +780,7 @@ fn decode_png_rgba(bytes: &[u8]) -> Option<DecodedPng> {
         png::ColorType::Indexed => return None,
     };
 
-    Some(DecodedPng {
-        width: info.width,
-        height: info.height,
-        data,
-    })
+    Some(DecodedPng { width: info.width, height: info.height, data })
 }
 
 pub fn unicode_codepoint_width(codepoint: u32) -> u8 {
@@ -885,14 +873,9 @@ impl Terminal {
         let glyph_protocol = false;
         // libghostty enables image storage by default; Herdr opts in explicitly.
         let kitty_storage_limit: u64 = 0;
-        let terminfo_name = ffi::GhosttyString {
-            ptr: TERM.as_ptr().cast(),
-            len: TERM.len(),
-        };
-        let grapheme_default = ffi::GhosttyTerminalModeConfig {
-            mode: MODE_GRAPHEME_CLUSTER,
-            value: true,
-        };
+        let terminfo_name = ffi::GhosttyString { ptr: TERM.as_ptr().cast(), len: TERM.len() };
+        let grapheme_default =
+            ffi::GhosttyTerminalModeConfig { mode: MODE_GRAPHEME_CLUSTER, value: true };
         let clipboard_callback: ffi::GhosttyTerminalClipboardWriteFn =
             Some(clipboard_write_trampoline);
         unsafe {
@@ -964,9 +947,7 @@ impl Terminal {
             .into_result()?;
         }
         // Disabling storage advances its generation even though it is empty.
-        terminal
-            .kitty_empty_generation
-            .set(Some(terminal.kitty_graphics_generation()?));
+        terminal.kitty_empty_generation.set(Some(terminal.kitty_graphics_generation()?));
         Ok(terminal)
     }
 
@@ -1013,11 +994,8 @@ impl Terminal {
     }
 
     pub fn set_default_palette(&mut self, palette: &[RgbColor; 256]) -> Result<(), Error> {
-        let palette = palette.map(|color| ffi::GhosttyColorRgb {
-            r: color.r,
-            g: color.g,
-            b: color.b,
-        });
+        let palette =
+            palette.map(|color| ffi::GhosttyColorRgb { r: color.r, g: color.g, b: color.b });
         unsafe {
             ffi::ghostty_terminal_set(
                 self.raw,
@@ -1077,10 +1055,7 @@ impl Terminal {
         let enable_medium = true;
         let temp_dir = std::env::temp_dir();
         let temp_dir = temp_dir.to_string_lossy();
-        let temp_dir = ffi::GhosttyString {
-            ptr: temp_dir.as_ptr().cast(),
-            len: temp_dir.len(),
-        };
+        let temp_dir = ffi::GhosttyString { ptr: temp_dir.as_ptr().cast(), len: temp_dir.len() };
         unsafe {
             ffi::ghostty_terminal_set(
                 self.raw,
@@ -1339,11 +1314,7 @@ impl Terminal {
                     graphemes: grid_ref_graphemes(&grid_ref)?,
                 });
             }
-            rows.push(ScreenTextRow {
-                cells,
-                soft_wrapped,
-                wrap_continuation,
-            });
+            rows.push(ScreenTextRow { cells, soft_wrapped, wrap_continuation });
         }
         Ok(rows)
     }
@@ -1351,10 +1322,8 @@ impl Terminal {
     fn viewport_graphemes_and_style(&self, x: u16, y: u32) -> Result<(Vec<u32>, CellStyle), Error> {
         let grid_ref = self.grid_ref(ghostty_viewport_point(x, y))?;
         let graphemes = grid_ref_graphemes(&grid_ref)?;
-        let mut style = ffi::GhosttyStyle {
-            size: mem::size_of::<ffi::GhosttyStyle>(),
-            ..Default::default()
-        };
+        let mut style =
+            ffi::GhosttyStyle { size: mem::size_of::<ffi::GhosttyStyle>(), ..Default::default() };
         unsafe {
             ffi::ghostty_grid_ref_style(&grid_ref, &mut style).into_result()?;
         }
@@ -1367,9 +1336,7 @@ impl Terminal {
     }
 
     pub fn viewport_link_target(&self, x: u16, y: u32) -> Result<Option<LinkTarget>, Error> {
-        Ok(self
-            .viewport_link_selection(x, y)?
-            .map(|(target, _)| target))
+        Ok(self.viewport_link_selection(x, y)?.map(|(target, _)| target))
     }
 
     fn viewport_link_selection(
@@ -1385,12 +1352,7 @@ impl Terminal {
             return Ok(Some((LinkTarget::Uri(uri), None)));
         }
         let graphemes = grid_ref_graphemes(&clicked)?;
-        if graphemes
-            .first()
-            .copied()
-            .and_then(char::from_u32)
-            .is_none_or(char::is_whitespace)
-        {
+        if graphemes.first().copied().and_then(char::from_u32).is_none_or(char::is_whitespace) {
             return Ok(None);
         }
         // Unicode White_Space, matching Rust's char::is_whitespace URL boundaries.
@@ -1415,24 +1377,15 @@ impl Terminal {
         result.into_result()?;
         let text = self.format_selection(&selection, FormatterFormat::Plain, true, false)?;
         let prefix = self.format_selection(
-            &ffi::GhosttySelection {
-                end: clicked,
-                ..selection
-            },
+            &ffi::GhosttySelection { end: clicked, ..selection },
             FormatterFormat::Plain,
             true,
             false,
         )?;
-        let clicked_len: usize = graphemes
-            .into_iter()
-            .filter_map(char::from_u32)
-            .map(char::len_utf8)
-            .sum();
+        let clicked_len: usize =
+            graphemes.into_iter().filter_map(char::from_u32).map(char::len_utf8).sum();
         Ok(Some((
-            LinkTarget::Text {
-                text,
-                clicked_byte: prefix.len().saturating_sub(clicked_len),
-            },
+            LinkTarget::Text { text, clicked_byte: prefix.len().saturating_sub(clicked_len) },
             Some(selection),
         )))
     }
@@ -1486,10 +1439,7 @@ impl Terminal {
         let (end_col, end_row) = point(&selection.end, (cols - 1, u32::from(rows - 1)))?;
         let first = self.grid_ref(ghostty_viewport_point(start_col, start_row))?;
         let cell_len = |cell: &ffi::GhosttyGridRef| -> Result<usize, Error> {
-            if matches!(
-                grid_ref_wide(cell)?,
-                CellWide::SpacerHead | CellWide::SpacerTail
-            ) {
+            if matches!(grid_ref_wide(cell)?, CellWide::SpacerHead | CellWide::SpacerTail) {
                 return Ok(0);
             }
             Ok(grid_ref_graphemes(cell)?
@@ -1501,10 +1451,7 @@ impl Terminal {
         // Format a prefix once, not once per cell. Then walk only the selected
         // visible cells, retaining one page/grid lookup per row.
         let prefix = self.format_selection(
-            &ffi::GhosttySelection {
-                end: first,
-                ..selection
-            },
+            &ffi::GhosttySelection { end: first, ..selection },
             FormatterFormat::Plain,
             true,
             false,
@@ -1523,22 +1470,14 @@ impl Terminal {
                 }
                 let len = cell_len(&cell)?;
                 if byte < range.end && byte + len > range.start {
-                    let end = if wide == CellWide::Wide {
-                        (col + 1).min(cols - 1)
-                    } else {
-                        col
-                    };
+                    let end = if wide == CellWide::Wide { (col + 1).min(cols - 1) } else { col };
                     if let Some(last) = regions
                         .last_mut()
                         .filter(|last| u32::from(last.row) == row && last.end_col + 1 == col)
                     {
                         last.end_col = end;
                     } else {
-                        regions.push(LinkRegion {
-                            row: row as u16,
-                            start_col: col,
-                            end_col: end,
-                        });
+                        regions.push(LinkRegion { row: row as u16, start_col: col, end_col: end });
                     }
                 }
                 byte += len;
@@ -1978,13 +1917,7 @@ impl Terminal {
         let fingerprint =
             kitty_image_fingerprint(data_ptr, data_len, image_width, image_height, format);
         if let Ok(mut cache) = self.kitty_fingerprints.lock() {
-            cache.insert(
-                image_id,
-                KittyImageFingerprintEntry {
-                    generation,
-                    fingerprint,
-                },
-            );
+            cache.insert(image_id, KittyImageFingerprintEntry { generation, fingerprint });
         }
         fingerprint
     }
@@ -2016,12 +1949,7 @@ impl Terminal {
     {
         let source_file = native_source::image_source(image)?;
         let (format, data_ptr, data_len, data_fingerprint) = if let Some(source) = &source_file {
-            (
-                KittyImageFormat::Rgba,
-                ptr::null(),
-                source.len(),
-                source.fingerprint(),
-            )
+            (KittyImageFormat::Rgba, ptr::null(), source.len(), source.fingerprint())
         } else {
             let (format, data_ptr, data_len) =
                 kitty_image_transmission_payload(image, decoded_format, self.kitty_png_forwarding)?;
@@ -2122,12 +2050,7 @@ impl Terminal {
             format,
             needs_data,
         )?;
-        let KittyImageDescriptor {
-            format,
-            data_len,
-            data_fingerprint,
-            ..
-        } = descriptor;
+        let KittyImageDescriptor { format, data_len, data_fingerprint, .. } = descriptor;
         let x_offset = kitty_placement_u32(
             iterator,
             ffi::GhosttyKittyGraphicsPlacementData_GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_X_OFFSET,
@@ -2259,12 +2182,7 @@ impl Terminal {
                 format,
                 needs_data,
             )?;
-            let KittyImageDescriptor {
-                format,
-                data_len,
-                data_fingerprint,
-                ..
-            } = descriptor;
+            let KittyImageDescriptor { format, data_len, data_fingerprint, .. } = descriptor;
             placements.push(KittyImagePlacement {
                 image_id,
                 placement_id,
@@ -2317,18 +2235,14 @@ impl Drop for Terminal {
 fn ghostty_viewport_point(x: u16, y: u32) -> ffi::GhosttyPoint {
     ffi::GhosttyPoint {
         tag: ffi::GhosttyPointTag_GHOSTTY_POINT_TAG_VIEWPORT,
-        value: ffi::GhosttyPointValue {
-            coordinate: ffi::GhosttyPointCoordinate { x, y },
-        },
+        value: ffi::GhosttyPointValue { coordinate: ffi::GhosttyPointCoordinate { x, y } },
     }
 }
 
 fn ghostty_screen_point(x: u16, y: u32) -> ffi::GhosttyPoint {
     ffi::GhosttyPoint {
         tag: ffi::GhosttyPointTag_GHOSTTY_POINT_TAG_SCREEN,
-        value: ffi::GhosttyPointValue {
-            coordinate: ffi::GhosttyPointCoordinate { x, y },
-        },
+        value: ffi::GhosttyPointValue { coordinate: ffi::GhosttyPointCoordinate { x, y } },
     }
 }
 
@@ -2500,9 +2414,7 @@ fn find_virtual_placement_spec(
     placement_id: u32,
 ) -> Option<&KittyVirtualPlacementSpec> {
     if placement_id > 0 {
-        specs
-            .iter()
-            .find(|spec| spec.image_id == image_id && spec.placement_id == placement_id)
+        specs.iter().find(|spec| spec.image_id == image_id && spec.placement_id == placement_id)
     } else {
         specs.iter().find(|spec| spec.image_id == image_id)
     }
@@ -2517,34 +2429,17 @@ fn kitty_virtual_cell(
     if graphemes.first().copied() != Some(KITTY_UNICODE_PLACEHOLDER) {
         return None;
     }
-    let image_id_low = style
-        .fg_color
-        .map(kitty_placeholder_color_to_id)
-        .unwrap_or(0);
-    let placement_id = style
-        .underline_color
-        .map(kitty_placeholder_color_to_id)
-        .filter(|id| *id != 0);
-    let row = graphemes
-        .get(1)
-        .and_then(|codepoint| kitty_placeholder_diacritic_index(*codepoint));
-    let col = graphemes
-        .get(2)
-        .and_then(|codepoint| kitty_placeholder_diacritic_index(*codepoint));
+    let image_id_low = style.fg_color.map(kitty_placeholder_color_to_id).unwrap_or(0);
+    let placement_id =
+        style.underline_color.map(kitty_placeholder_color_to_id).filter(|id| *id != 0);
+    let row = graphemes.get(1).and_then(|codepoint| kitty_placeholder_diacritic_index(*codepoint));
+    let col = graphemes.get(2).and_then(|codepoint| kitty_placeholder_diacritic_index(*codepoint));
     let image_id_high = graphemes
         .get(3)
         .and_then(|codepoint| kitty_placeholder_diacritic_index(*codepoint))
         .filter(|high| *high <= u32::from(u8::MAX));
 
-    Some(KittyVirtualCell {
-        x,
-        y,
-        image_id_low,
-        image_id_high,
-        placement_id,
-        row,
-        col,
-    })
+    Some(KittyVirtualCell { x, y, image_id_low, image_id_high, placement_id, row, col })
 }
 
 fn kitty_placeholder_color_to_id(color: CellColor) -> u32 {
@@ -2576,9 +2471,7 @@ fn kitty_placeholder_diacritic_index(codepoint: u32) -> Option<u32> {
             if line == "};" {
                 break;
             }
-            let Some(hex) = line
-                .strip_prefix("0x")
-                .and_then(|value| value.strip_suffix(','))
+            let Some(hex) = line.strip_prefix("0x").and_then(|value| value.strip_suffix(','))
             else {
                 continue;
             };
@@ -2671,9 +2564,7 @@ impl KittyVirtualRun {
             || self.placement_id != cell.placement_id
             || cell.row.is_some_and(|row| row != self.row)
             || cell.col.is_some_and(|col| col != self.col + self.width)
-            || cell
-                .image_id_high
-                .is_some_and(|high| Some(high) != self.image_id_high)
+            || cell.image_id_high.is_some_and(|high| Some(high) != self.image_id_high)
         {
             return false;
         }
@@ -3002,10 +2893,7 @@ impl RenderState {
             )
             .into_result()?;
         }
-        Ok(RowIter {
-            iterator,
-            _state: PhantomData,
-        })
+        Ok(RowIter { iterator, _state: PhantomData })
     }
 
     fn get_u16(&self, data: ffi::GhosttyRenderStateData) -> Result<u16, Error> {
@@ -3042,10 +2930,7 @@ impl KeyEvent {
     pub fn new() -> Result<Self, Error> {
         let mut raw = ptr::null_mut();
         unsafe { ffi::ghostty_key_event_new(ptr::null(), &mut raw).into_result()? };
-        Ok(Self {
-            raw,
-            utf8: Box::from(""),
-        })
+        Ok(Self { raw, utf8: Box::from("") })
     }
 
     pub fn set_action(&mut self, action: ffi::GhosttyKeyAction) {
@@ -3253,12 +3138,7 @@ fn encode_with_retry(
     }
     let mut buffer = vec![0u8; required.max(16)];
     let mut written = 0usize;
-    encode(
-        buffer.as_mut_ptr().cast::<c_char>(),
-        buffer.len(),
-        &mut written,
-    )
-    .into_result()?;
+    encode(buffer.as_mut_ptr().cast::<c_char>(), buffer.len(), &mut written).into_result()?;
     buffer.truncate(written);
     Ok(buffer)
 }
@@ -3389,10 +3269,9 @@ impl<'a> RowIter<'a> {
             )
         };
         match result {
-            ffi::GhosttyResult_GHOSTTY_SUCCESS => Ok(Some(RowSelection {
-                start_x: selection.start_x,
-                end_x: selection.end_x,
-            })),
+            ffi::GhosttyResult_GHOSTTY_SUCCESS => {
+                Ok(Some(RowSelection { start_x: selection.start_x, end_x: selection.end_x }))
+            }
             ffi::GhosttyResult_GHOSTTY_NO_VALUE => Ok(None),
             other => Err(Error(other)),
         }
@@ -3502,10 +3381,8 @@ impl<'a> RowCellIter<'a> {
 
     pub fn basic_data(&self) -> Result<CellBasicData, Error> {
         let mut raw = ffi::GhosttyCell::default();
-        let mut style = ffi::GhosttyStyle {
-            size: mem::size_of::<ffi::GhosttyStyle>(),
-            ..Default::default()
-        };
+        let mut style =
+            ffi::GhosttyStyle { size: mem::size_of::<ffi::GhosttyStyle>(), ..Default::default() };
         let mut has_styling = false;
         let row_keys = [
             ffi::GhosttyRenderStateRowCellsData_GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW,
@@ -3587,10 +3464,8 @@ impl<'a> RowCellIter<'a> {
     }
 
     pub fn style(&self) -> Result<CellStyle, Error> {
-        let mut style = ffi::GhosttyStyle {
-            size: mem::size_of::<ffi::GhosttyStyle>(),
-            ..Default::default()
-        };
+        let mut style =
+            ffi::GhosttyStyle { size: mem::size_of::<ffi::GhosttyStyle>(), ..Default::default() };
         unsafe {
             ffi::ghostty_render_state_row_cells_get(
                 self.cells.raw,
@@ -3716,11 +3591,7 @@ impl<'a> RowCellIter<'a> {
         text.clear();
         bytes.clear();
 
-        let mut buffer = ffi::GhosttyBuffer {
-            ptr: ptr::null_mut(),
-            cap: 0,
-            len: 0,
-        };
+        let mut buffer = ffi::GhosttyBuffer { ptr: ptr::null_mut(), cap: 0, len: 0 };
         let result = unsafe {
             ffi::ghostty_render_state_row_cells_get(
                 self.cells.raw,
@@ -3743,11 +3614,7 @@ impl<'a> RowCellIter<'a> {
             return self.raw_cell_text_into(text);
         }
         bytes.resize(buffer.len, 0);
-        let mut buffer = ffi::GhosttyBuffer {
-            ptr: bytes.as_mut_ptr(),
-            cap: bytes.len(),
-            len: 0,
-        };
+        let mut buffer = ffi::GhosttyBuffer { ptr: bytes.as_mut_ptr(), cap: bytes.len(), len: 0 };
         unsafe {
             ffi::ghostty_render_state_row_cells_get(
                 self.cells.raw,
@@ -3791,9 +3658,7 @@ mod tests {
         let mut render_state = RenderState::new().unwrap();
         render_state.update(terminal).unwrap();
         let mut row_iterator = RowIterator::new().unwrap();
-        let mut rows = render_state
-            .populate_row_iterator(&mut row_iterator)
-            .unwrap();
+        let mut rows = render_state.populate_row_iterator(&mut row_iterator).unwrap();
         let mut row_cells = RowCells::new().unwrap();
         let mut bytes = Vec::new();
         let mut cell_text = String::new();
@@ -3802,9 +3667,7 @@ mod tests {
         assert!(rows.next());
         let mut cells = rows.populate_cells(&mut row_cells).unwrap();
         while cells.next() {
-            cells
-                .grapheme_text_into(&mut bytes, &mut cell_text)
-                .unwrap();
+            cells.grapheme_text_into(&mut bytes, &mut cell_text).unwrap();
             row_text.push_str(&cell_text);
         }
         row_text.trim_end().to_owned()
@@ -3813,9 +3676,7 @@ mod tests {
     fn build_info_bool(data: ffi::GhosttyBuildInfo) -> bool {
         let mut out = false;
         unsafe {
-            ffi::ghostty_build_info(data, (&mut out as *mut bool).cast())
-                .into_result()
-                .unwrap();
+            ffi::ghostty_build_info(data, (&mut out as *mut bool).cast()).into_result().unwrap();
         }
         out
     }
@@ -3859,9 +3720,7 @@ mod tests {
         let oldest = terminal.read_text_screen((0, 0), (79, 0), false).unwrap();
         assert!(oldest.starts_with("00001 "));
         let last_row = terminal.total_rows().unwrap() as u32 - 1;
-        let newest = terminal
-            .read_text_screen((0, last_row - 1), (79, last_row), false)
-            .unwrap();
+        let newest = terminal.read_text_screen((0, last_row - 1), (79, last_row), false).unwrap();
         assert!(newest.contains("10000"));
     }
 
@@ -3874,9 +3733,7 @@ mod tests {
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
             let mut writer = encoder.write_header().unwrap();
-            writer
-                .write_image_data(&[255, 0, 0, 255, 0, 0, 255, 255])
-                .unwrap();
+            writer.write_image_data(&[255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
         }
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
         terminal.enable_kitty_graphics().unwrap();
@@ -3903,10 +3760,7 @@ mod tests {
         let path = std::path::PathBuf::from(format!(
             "/var/tmp/herdr-kitty-source-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::write(&path, [255, 0, 0, 255]).unwrap();
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
@@ -3942,48 +3796,26 @@ mod tests {
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
         terminal.enable_kitty_graphics().unwrap();
         terminal.write(b"\x1b_Ga=T,f=32,t=d,i=7,p=3,s=1,v=1,c=10,r=5,q=2;/wAA/w==\x1b\\");
-        let first = terminal
-            .kitty_image_placements_with_data_filter(|_| true)
-            .unwrap();
+        let first = terminal.kitty_image_placements_with_data_filter(|_| true).unwrap();
         assert_eq!(first.len(), 1);
-        let first_generation = terminal
-            .kitty_fingerprints
-            .lock()
-            .unwrap()
-            .get(&7)
-            .unwrap()
-            .generation;
+        let first_generation =
+            terminal.kitty_fingerprints.lock().unwrap().get(&7).unwrap().generation;
         assert_ne!(first_generation, 0);
 
         // Retransmission removes old placements; transmit-and-display replaces it.
         terminal.write(b"\x1b[H\x1b_Ga=T,f=32,t=d,i=7,p=3,s=1,v=1,c=10,r=5,q=2;AAAAAA==\x1b\\");
-        let second = terminal
-            .kitty_image_placements_with_data_filter(|_| true)
-            .unwrap();
+        let second = terminal.kitty_image_placements_with_data_filter(|_| true).unwrap();
         assert_eq!(second.len(), 1);
         assert_ne!(first[0].data_fingerprint, second[0].data_fingerprint);
-        let second_generation = terminal
-            .kitty_fingerprints
-            .lock()
-            .unwrap()
-            .get(&7)
-            .unwrap()
-            .generation;
+        let second_generation =
+            terminal.kitty_fingerprints.lock().unwrap().get(&7).unwrap().generation;
         assert_ne!(first_generation, second_generation);
 
         // No retransmission, so the fingerprint and generation stay stable.
-        let third = terminal
-            .kitty_image_placements_with_data_filter(|_| true)
-            .unwrap();
+        let third = terminal.kitty_image_placements_with_data_filter(|_| true).unwrap();
         assert_eq!(second[0].data_fingerprint, third[0].data_fingerprint);
         assert_eq!(
-            terminal
-                .kitty_fingerprints
-                .lock()
-                .unwrap()
-                .get(&7)
-                .unwrap()
-                .generation,
+            terminal.kitty_fingerprints.lock().unwrap().get(&7).unwrap().generation,
             second_generation
         );
     }
@@ -3995,20 +3827,11 @@ mod tests {
         let cached =
             |terminal: &Terminal| terminal.kitty_fingerprints.lock().unwrap().contains_key(&7);
         terminal.write(b"\x1b_Ga=T,f=32,t=d,i=7,p=3,s=1,v=1,c=10,r=5,q=2;/wAA/w==\x1b\\");
-        assert_eq!(
-            terminal
-                .kitty_image_placements_with_data_filter(|_| false)
-                .unwrap()
-                .len(),
-            1
-        );
+        assert_eq!(terminal.kitty_image_placements_with_data_filter(|_| false).unwrap().len(), 1);
         assert!(cached(&terminal));
 
         terminal.write(b"\x1b_Ga=d,d=a,q=2\x1b\\");
-        assert!(terminal
-            .kitty_image_placements_with_data_filter(|_| false)
-            .unwrap()
-            .is_empty());
+        assert!(terminal.kitty_image_placements_with_data_filter(|_| false).unwrap().is_empty());
         assert!(cached(&terminal), "a hidden image must not be re-hashed");
 
         terminal.write(b"\x1b_Ga=d,d=I,i=7,q=2\x1b\\");
@@ -4128,11 +3951,8 @@ mod tests {
                 }
                 responses.lock().unwrap().clear();
                 terminal.write(query);
-                let expected: &[u8] = if enabled {
-                    b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22c"
-                } else {
-                    b"\x1b[?62;22c"
-                };
+                let expected: &[u8] =
+                    if enabled { b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22c" } else { b"\x1b[?62;22c" };
                 assert_eq!(
                     responses.lock().unwrap().as_slice(),
                     expected,
@@ -4184,10 +4004,8 @@ mod tests {
     fn kitty_graphics_file_medium_rgba_placement_is_queryable() {
         use base64::Engine;
 
-        let dir = std::env::temp_dir().join(format!(
-            "herdr-kitty-file-medium-test-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir()
+            .join(format!("herdr-kitty-file-medium-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("pixel.rgba");
         std::fs::write(&path, [255, 0, 0, 255]).unwrap();
@@ -4221,10 +4039,8 @@ mod tests {
     fn kitty_graphics_file_upload_can_be_placed_later() {
         use base64::Engine as _;
 
-        let dir = std::env::temp_dir().join(format!(
-            "herdr-kitty-file-upload-test-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir()
+            .join(format!("herdr-kitty-file-upload-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("pixel.rgba");
         std::fs::write(&path, [255, 0, 0, 255]).unwrap();
@@ -4288,17 +4104,7 @@ mod tests {
             (&['⚠' as u32, '\u{fe0e}' as u32], 2, 1),
             (&['🇧' as u32, '🇷' as u32], 2, 2),
             (&['👍' as u32, '🏽' as u32], 2, 2),
-            (
-                &[
-                    '👨' as u32,
-                    '\u{200d}' as u32,
-                    '👩' as u32,
-                    '\u{200d}' as u32,
-                    '👧' as u32,
-                ],
-                5,
-                2,
-            ),
+            (&['👨' as u32, '\u{200d}' as u32, '👩' as u32, '\u{200d}' as u32, '👧' as u32], 5, 2),
             (&[0x11_0000, 'A' as u32], 1, 1),
         ];
         for &(codepoints, consumed, width) in cases {
@@ -4377,18 +4183,12 @@ mod tests {
         let url = "https://example.com/abcdefghijklmnopqrstuv";
         let mut terminal = Terminal::new(20, 2, 1024 * 1024).unwrap();
         terminal.write(url.as_bytes());
-        let expected = LinkTarget::Text {
-            text: url.to_owned(),
-            clicked_byte: 20,
-        };
+        let expected = LinkTarget::Text { text: url.to_owned(), clicked_byte: 20 };
         assert_eq!(terminal.viewport_link_target(0, 0).unwrap(), Some(expected));
         terminal.scroll_viewport_row(0);
         assert_eq!(
             terminal.viewport_link_target(0, 0).unwrap(),
-            Some(LinkTarget::Text {
-                text: url.to_owned(),
-                clicked_byte: 0
-            })
+            Some(LinkTarget::Text { text: url.to_owned(), clicked_byte: 0 })
         );
     }
 
@@ -4402,10 +4202,7 @@ mod tests {
         );
         assert_eq!(
             terminal.viewport_link_target(1, 2).unwrap(),
-            Some(LinkTarget::Text {
-                text: "tail".into(),
-                clicked_byte: 1
-            })
+            Some(LinkTarget::Text { text: "tail".into(), clicked_byte: 1 })
         );
     }
 
@@ -4415,10 +4212,7 @@ mod tests {
         terminal.write(b"https://example.com/x\r\nnot-part-of-url");
         assert_eq!(
             terminal.viewport_link_target(19, 0).unwrap(),
-            Some(LinkTarget::Text {
-                text: "https://example.com/x".into(),
-                clicked_byte: 19
-            })
+            Some(LinkTarget::Text { text: "https://example.com/x".into(), clicked_byte: 19 })
         );
     }
 
@@ -4456,11 +4250,7 @@ mod tests {
                 )
             };
             if budget < 5 {
-                assert_eq!(
-                    result,
-                    ffi::GhosttyResult_GHOSTTY_NO_VALUE,
-                    "budget={budget}"
-                );
+                assert_eq!(result, ffi::GhosttyResult_GHOSTTY_NO_VALUE, "budget={budget}");
             } else {
                 result.into_result().unwrap();
                 assert_eq!(
@@ -4629,20 +4419,13 @@ mod tests {
                     false,
                 )
                 .unwrap();
-            assert!(
-                text.contains("tail"),
-                "lost tail after {cols}x{rows}: {text:?}"
-            );
+            assert!(text.contains("tail"), "lost tail after {cols}x{rows}: {text:?}");
             assert_eq!(text.matches("tail").count(), 1);
             assert!(terminal.cursor_y().unwrap() < rows);
         }
         terminal.write(b"\x1b[2J\x1b[H");
         terminal.resize(12, 3, 8, 16).unwrap();
-        assert!(terminal
-            .read_text_viewport((0, 0), (11, 2), false)
-            .unwrap()
-            .trim()
-            .is_empty());
+        assert!(terminal.read_text_viewport((0, 0), (11, 2), false).unwrap().trim().is_empty());
     }
 
     #[test]
@@ -4675,10 +4458,7 @@ mod tests {
 
         terminal.write(b"primary");
         assert_eq!(terminal.active_screen().unwrap(), ActiveScreen::Primary);
-        assert_eq!(
-            terminal.read_text_viewport((0, 0), (6, 0), false).unwrap(),
-            "primary"
-        );
+        assert_eq!(terminal.read_text_viewport((0, 0), (6, 0), false).unwrap(), "primary");
 
         render_state.update(&terminal).unwrap();
         assert!(render_state.cursor().unwrap().visible);
@@ -4688,17 +4468,11 @@ mod tests {
 
         terminal.write(b"\x1b[?1049h\x1b[HALT");
         assert_eq!(terminal.active_screen().unwrap(), ActiveScreen::Alternate);
-        assert_eq!(
-            terminal.read_text_viewport((0, 0), (2, 0), false).unwrap(),
-            "ALT"
-        );
+        assert_eq!(terminal.read_text_viewport((0, 0), (2, 0), false).unwrap(), "ALT");
 
         terminal.write(b"\x1b[?1049l");
         assert_eq!(terminal.active_screen().unwrap(), ActiveScreen::Primary);
-        assert_eq!(
-            terminal.read_text_viewport((0, 0), (6, 0), false).unwrap(),
-            "primary"
-        );
+        assert_eq!(terminal.read_text_viewport((0, 0), (6, 0), false).unwrap(), "primary");
     }
 
     #[test]
@@ -4716,9 +4490,7 @@ mod tests {
         assert_ne!(render_state.dirty().unwrap(), Dirty::Clean);
 
         let mut row_iterator = RowIterator::new().unwrap();
-        let mut row_iter = render_state
-            .populate_row_iterator(&mut row_iterator)
-            .unwrap();
+        let mut row_iter = render_state.populate_row_iterator(&mut row_iterator).unwrap();
         let mut row_cells = RowCells::new().unwrap();
 
         let mut found_hello = false;
@@ -4830,16 +4602,11 @@ mod tests {
                         actual.push((wide, graphemes.to_vec()));
                     })
                     .unwrap();
-                let expected: Vec<_> = row
-                    .cells
-                    .iter()
-                    .map(|cell| (cell.wide, cell.graphemes.clone()))
-                    .collect();
+                let expected: Vec<_> =
+                    row.cells.iter().map(|cell| (cell.wide, cell.graphemes.clone())).collect();
                 assert_eq!(actual, expected);
             }
-            terminal
-                .for_each_screen_row_cell(u32::MAX, |_, _| panic!("out-of-range row"))
-                .unwrap();
+            terminal.for_each_screen_row_cell(u32::MAX, |_, _| panic!("out-of-range row")).unwrap();
         }
     }
 
@@ -4872,9 +4639,7 @@ mod tests {
         render_state.update(&terminal).unwrap();
         {
             let mut row_iterator = RowIterator::new().unwrap();
-            let mut rows = render_state
-                .populate_row_iterator(&mut row_iterator)
-                .unwrap();
+            let mut rows = render_state.populate_row_iterator(&mut row_iterator).unwrap();
             while rows.next() {
                 rows.clear_dirty().unwrap();
                 assert!(!rows.dirty().unwrap());
@@ -4903,9 +4668,7 @@ mod tests {
         let mut dirty_rows = 0usize;
         {
             let mut row_iterator = RowIterator::new().unwrap();
-            let mut rows = render_state
-                .populate_row_iterator(&mut row_iterator)
-                .unwrap();
+            let mut rows = render_state.populate_row_iterator(&mut row_iterator).unwrap();
             while let Some(y) = rows.next_dirty() {
                 assert_eq!(y, 0);
                 assert!(rows.dirty().unwrap());
@@ -4928,23 +4691,15 @@ mod tests {
         render_state.update(&terminal).unwrap();
 
         let mut row_iterator = RowIterator::new().unwrap();
-        let mut rows = render_state
-            .populate_row_iterator(&mut row_iterator)
-            .unwrap();
+        let mut rows = render_state.populate_row_iterator(&mut row_iterator).unwrap();
         assert!(rows.next());
         assert_eq!(rows.selection().unwrap(), None);
     }
 
     fn test_clipboard_content(mime: &[u8], data: &[u8]) -> ffi::GhosttyClipboardContent {
         ffi::GhosttyClipboardContent {
-            mime: ffi::GhosttyString {
-                ptr: mime.as_ptr(),
-                len: mime.len(),
-            },
-            data: ffi::GhosttyString {
-                ptr: data.as_ptr(),
-                len: data.len(),
-            },
+            mime: ffi::GhosttyString { ptr: mime.as_ptr(), len: mime.len() },
+            data: ffi::GhosttyString { ptr: data.as_ptr(), len: data.len() },
         }
     }
 
@@ -4986,10 +4741,7 @@ mod tests {
                 &request,
             );
         }
-        assert_eq!(
-            response.2,
-            usize::from(size >= mem::size_of::<ffi::GhosttyClipboardWrite>())
-        );
+        assert_eq!(response.2, usize::from(size >= mem::size_of::<ffi::GhosttyClipboardWrite>()));
         assert!(!response.1, "migration must not create clipboard grants");
         response.0
     }
@@ -5003,17 +4755,11 @@ mod tests {
             ffi::GhosttyClipboardWriteResult_GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED;
         let invalid = ffi::GhosttyClipboardWriteResult_GHOSTTY_CLIPBOARD_WRITE_RESULT_INVALID_DATA;
 
-        assert_eq!(
-            invoke_clipboard_callback(&mut terminal, &[], full_size),
-            success
-        );
+        assert_eq!(invoke_clipboard_callback(&mut terminal, &[], full_size), success);
         assert!(terminal.take_clipboard_writes().is_empty());
 
         let empty = test_clipboard_content(b"text/plain", b"");
-        assert_eq!(
-            invoke_clipboard_callback(&mut terminal, &[empty], full_size),
-            unsupported
-        );
+        assert_eq!(invoke_clipboard_callback(&mut terminal, &[empty], full_size), unsupported);
         let text = test_clipboard_content(b"text/plain", b"text");
         let image = test_clipboard_content(b"image/png", b"image");
         assert_eq!(
@@ -5023,14 +4769,8 @@ mod tests {
 
         let oversized = vec![b'x'; MAX_CLIPBOARD_BYTES + 1];
         let oversized = test_clipboard_content(b"text/plain", &oversized);
-        assert_eq!(
-            invoke_clipboard_callback(&mut terminal, &[oversized], full_size),
-            invalid
-        );
-        assert_eq!(
-            invoke_clipboard_callback(&mut terminal, &[text], full_size - 1),
-            invalid
-        );
+        assert_eq!(invoke_clipboard_callback(&mut terminal, &[oversized], full_size), invalid);
+        assert_eq!(invoke_clipboard_callback(&mut terminal, &[text], full_size - 1), invalid);
         assert!(terminal.take_clipboard_writes().is_empty());
     }
 
@@ -5061,9 +4801,7 @@ mod tests {
         render_state.update(&terminal).unwrap();
 
         let mut row_iterator = RowIterator::new().unwrap();
-        let mut rows = render_state
-            .populate_row_iterator(&mut row_iterator)
-            .unwrap();
+        let mut rows = render_state.populate_row_iterator(&mut row_iterator).unwrap();
         assert!(rows.next());
 
         let mut row_cells = RowCells::new().unwrap();

@@ -83,10 +83,7 @@ fn main() {
         .arg("-Demit-xcframework=false");
     if target.ends_with("windows-msvc") {
         if let Some(libc_file) = env::var_os("LIBGHOSTTY_VT_WINDOWS_LIBC") {
-            println!(
-                "cargo:rerun-if-changed={}",
-                PathBuf::from(&libc_file).display()
-            );
+            println!("cargo:rerun-if-changed={}", PathBuf::from(&libc_file).display());
             command.arg("--libc").arg(libc_file);
         }
     }
@@ -94,20 +91,17 @@ fn main() {
         command.arg("--system").arg(system_dir);
     }
 
-    let status = command
-        .current_dir(&vendored_dir)
-        .status()
-        .unwrap_or_else(|err| {
-            if err.kind() == std::io::ErrorKind::NotFound {
-                panic!(
-                    "zig executable not found (looked for {zig:?}; set the ZIG \
+    let status = command.current_dir(&vendored_dir).status().unwrap_or_else(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            panic!(
+                "zig executable not found (looked for {zig:?}; set the ZIG \
                      environment variable to point at the zig binary). Building \
                      the vendored libghostty-vt requires Zig 0.16.0: install it from \
                      https://ziglang.org/download/, then retry the build"
-                );
-            }
-            panic!("failed to execute zig build for vendored libghostty-vt: {err}");
-        });
+            );
+        }
+        panic!("failed to execute zig build for vendored libghostty-vt: {err}");
+    });
     assert!(
         status.success(),
         "zig build for vendored libghostty-vt failed: {status}. \
@@ -121,11 +115,8 @@ fn main() {
         // holding only the static archive.
         let static_dir = out_dir.join("lib");
         fs::create_dir_all(&static_dir).expect("failed to create libghostty-vt link directory");
-        fs::copy(
-            lib_dir.join("libghostty-vt.a"),
-            static_dir.join("libghostty-vt.a"),
-        )
-        .expect("failed to copy libghostty-vt static archive");
+        fs::copy(lib_dir.join("libghostty-vt.a"), static_dir.join("libghostty-vt.a"))
+            .expect("failed to copy libghostty-vt static archive");
         lib_dir = static_dir;
     }
     println!("cargo:rustc-link-search=native={}", lib_dir.display());

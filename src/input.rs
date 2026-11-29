@@ -1,22 +1,52 @@
-use crossterm::event::{KeyCode, KeyModifiers, KeyEventKind};
+use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
 #[derive(Clone)]
 pub(crate) struct TerminalKey {
-    code: KeyCode, modifiers: KeyModifiers, kind: KeyEventKind,
-    generated_text: Option<String>, shifted_codepoint: Option<u32>, repeat_count: u16,
+    code: KeyCode,
+    modifiers: KeyModifiers,
+    kind: KeyEventKind,
+    generated_text: Option<String>,
+    shifted_codepoint: Option<u32>,
+    repeat_count: u16,
 }
 impl TerminalKey {
-    fn new(code: KeyCode, modifiers: KeyModifiers) -> Self { Self {code,modifiers,kind:KeyEventKind::Press,generated_text:None,shifted_codepoint:None,repeat_count:1} }
-    fn with_kind(mut self, kind: KeyEventKind)->Self {self.kind=kind;self}
-    fn with_repeat_count(mut self, n:u16)->Self {self.repeat_count=n;self}
-    fn is_windows_dead_key(&self)->bool {false}
+    fn new(code: KeyCode, modifiers: KeyModifiers) -> Self {
+        Self {
+            code,
+            modifiers,
+            kind: KeyEventKind::Press,
+            generated_text: None,
+            shifted_codepoint: None,
+            repeat_count: 1,
+        }
+    }
+    fn with_kind(mut self, kind: KeyEventKind) -> Self {
+        self.kind = kind;
+        self
+    }
+    fn with_repeat_count(mut self, n: u16) -> Self {
+        self.repeat_count = n;
+        self
+    }
+    fn is_windows_dead_key(&self) -> bool {
+        false
+    }
 }
-pub(crate) fn encode(terminal: &crate::ghostty::Terminal, key: crossterm::event::KeyEvent)->Vec<u8>{
-    let legacy=terminal.kitty_keyboard_flags().unwrap_or(0)==0 && !terminal.modify_other_keys_enabled().unwrap_or(false);
-    let mut key=TerminalKey::new(key.code,key.modifiers).with_kind(key.kind);
-    if legacy { if key.kind==KeyEventKind::Release || legacy_super_chord(&key) {return vec![]} key=legacy_shell_key(key); }
-    let Some(event)=ghostty_key_event_from_terminal_key(&key,legacy) else{return vec![]};
-    let Ok(mut encoder)=crate::ghostty::KeyEncoder::new() else{return vec![]};
-    configure_key_encoder(&mut encoder,terminal);
+pub(crate) fn encode(
+    terminal: &crate::ghostty::Terminal,
+    key: crossterm::event::KeyEvent,
+) -> Vec<u8> {
+    let legacy = terminal.kitty_keyboard_flags().unwrap_or(0) == 0
+        && !terminal.modify_other_keys_enabled().unwrap_or(false);
+    let mut key = TerminalKey::new(key.code, key.modifiers).with_kind(key.kind);
+    if legacy {
+        if key.kind == KeyEventKind::Release || legacy_super_chord(&key) {
+            return vec![];
+        }
+        key = legacy_shell_key(key);
+    }
+    let Some(event) = ghostty_key_event_from_terminal_key(&key, legacy) else { return vec![] };
+    let Ok(mut encoder) = crate::ghostty::KeyEncoder::new() else { return vec![] };
+    configure_key_encoder(&mut encoder, terminal);
     encoder.encode(&event).unwrap_or_default()
 }
 /// Build the key event the Ghostty app would build from an OS key event, so
@@ -33,10 +63,7 @@ pub(crate) fn ghostty_key_event_from_terminal_key(
 ) -> Option<crate::ghostty::KeyEvent> {
     use crossterm::event::{KeyCode, KeyModifiers};
 
-    if key
-        .modifiers
-        .intersects(KeyModifiers::HYPER | KeyModifiers::META)
-    {
+    if key.modifiers.intersects(KeyModifiers::HYPER | KeyModifiers::META) {
         return None;
     }
     let mut event = crate::ghostty::KeyEvent::new().ok()?;
@@ -159,9 +186,7 @@ pub(crate) fn legacy_shell_key(key: TerminalKey) -> TerminalKey {
         }
         _ => return key,
     };
-    TerminalKey::new(classic, alt)
-        .with_kind(key.kind)
-        .with_repeat_count(key.repeat_count)
+    TerminalKey::new(classic, alt).with_kind(key.kind).with_repeat_count(key.repeat_count)
 }
 
 /// Second exception for panes that negotiated nothing: legacy encoding has no
@@ -169,8 +194,7 @@ pub(crate) fn legacy_shell_key(key: TerminalKey) -> TerminalKey {
 /// into "c" (#3710), and a Kitty report prints as garbage in plain shells
 /// (#4356). Ghostty on macOS sends nothing for them either.
 pub(crate) fn legacy_super_chord(key: &TerminalKey) -> bool {
-    key.modifiers
-        .contains(crossterm::event::KeyModifiers::SUPER)
+    key.modifiers.contains(crossterm::event::KeyModifiers::SUPER)
 }
 
 fn single_char(text: &str) -> Option<char> {

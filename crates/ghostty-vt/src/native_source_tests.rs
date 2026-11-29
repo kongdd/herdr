@@ -76,12 +76,8 @@ fn file_upload_automatically_retains_snapshot_when_platform_supports_clone() {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let bytes = [42u8; 16];
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .unwrap();
+    let file =
+        std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
     use std::io::Write;
     (&file).write_all(&bytes).unwrap();
     // Probe the actual platform, not filesystem names: overlayfs/tmpfs must

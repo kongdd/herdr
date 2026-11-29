@@ -72,12 +72,7 @@ pub enum NavDirection {
 /// A node in the BSP tree. Public for serialization.
 pub enum Node {
     Pane(PaneId),
-    Split {
-        direction: Direction,
-        ratio: f32,
-        first: Box<Node>,
-        second: Box<Node>,
-    },
+    Split { direction: Direction, ratio: f32, first: Box<Node>, second: Box<Node> },
 }
 
 /// BSP tiling layout. Tracks a tree of splits and a focused pane.
@@ -96,14 +91,7 @@ impl TileLayout {
     /// Returns (layout, root_pane_id) so the caller can create the pane.
     pub fn new() -> (Self, PaneId) {
         let root_id = PaneId::alloc();
-        (
-            Self {
-                root: Node::Pane(root_id),
-                focus: root_id,
-                prev_focus: None,
-            },
-            root_id,
-        )
+        (Self { root: Node::Pane(root_id), focus: root_id, prev_focus: None }, root_id)
     }
 
     /// Move focus, recording the pane being left. No-op when focus is unchanged.
@@ -170,9 +158,8 @@ impl TileLayout {
     /// Split the focused pane with a custom first-child ratio.
     #[cfg(test)]
     pub fn split_focused_with_ratio(&mut self, direction: Direction, ratio: f32) -> PaneId {
-        let new_id = self
-            .split_pane(self.focus, direction, ratio)
-            .expect("focused pane is in the layout");
+        let new_id =
+            self.split_pane(self.focus, direction, ratio).expect("focused pane is in the layout");
         self.set_focus(new_id);
         new_id
     }
@@ -228,11 +215,7 @@ impl TileLayout {
         let target = self.focus;
         let ids = self.pane_ids();
         let pos = ids.iter().position(|id| *id == target).unwrap();
-        let ordered = if pos + 1 < ids.len() {
-            ids[pos + 1]
-        } else {
-            ids[pos - 1]
-        };
+        let ordered = if pos + 1 < ids.len() { ids[pos + 1] } else { ids[pos - 1] };
         let new_focus = match self.prev_focus {
             Some(prev) if prev != target && ids.contains(&prev) => prev,
             _ => ordered,
@@ -360,13 +343,12 @@ impl TileLayout {
         let mut ids = Vec::new();
         collect_ids(&root, &mut ids);
         if let Some(max_id) = ids.iter().map(|id| id.raw()).max() {
-            NEXT_PANE_ID.fetch_max(max_id.checked_add(1).expect("pane ID exhausted"), std::sync::atomic::Ordering::Relaxed);
+            NEXT_PANE_ID.fetch_max(
+                max_id.checked_add(1).expect("pane ID exhausted"),
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
-        Self {
-            root,
-            focus,
-            prev_focus: None,
-        }
+        Self { root, focus, prev_focus: None }
     }
 }
 
@@ -519,12 +501,7 @@ fn collect_panes(node: &Node, area: Rect, focus: PaneId, result: &mut Vec<PaneIn
                 is_focused: *id == focus,
             });
         }
-        Node::Split {
-            direction,
-            ratio,
-            first,
-            second,
-        } => {
+        Node::Split { direction, ratio, first, second } => {
             let (a, b) = split_rect(area, *direction, *ratio);
             collect_panes(first, a, focus, result);
             collect_panes(second, b, focus, result);
@@ -533,13 +510,7 @@ fn collect_panes(node: &Node, area: Rect, focus: PaneId, result: &mut Vec<PaneIn
 }
 
 fn collect_splits(node: &Node, area: Rect, path: &mut Vec<bool>, result: &mut Vec<SplitBorder>) {
-    if let Node::Split {
-        direction,
-        ratio,
-        first,
-        second,
-    } = node
-    {
+    if let Node::Split { direction, ratio, first, second } = node {
         let (a, b) = split_rect(area, *direction, *ratio);
         let pos = match direction {
             Direction::Horizontal => a.x + a.width,
@@ -575,12 +546,7 @@ fn split_ratios(node: &Node) -> Vec<(Vec<bool>, f32)> {
     fn collect(node: &Node, path: &mut Vec<bool>, out: &mut Vec<(Vec<bool>, f32)>) {
         match node {
             Node::Pane(_) => {}
-            Node::Split {
-                ratio,
-                first,
-                second,
-                ..
-            } => {
+            Node::Split { ratio, first, second, .. } => {
                 out.push((path.clone(), *ratio));
                 path.push(false);
                 collect(first, path, out);
@@ -602,11 +568,7 @@ fn swap_pane_ids(node: &mut Node, first: PaneId, second: PaneId) {
         Node::Pane(id) if *id == first => *id = second,
         Node::Pane(id) if *id == second => *id = first,
         Node::Pane(_) => {}
-        Node::Split {
-            first: first_child,
-            second: second_child,
-            ..
-        } => {
+        Node::Split { first: first_child, second: second_child, .. } => {
             swap_pane_ids(first_child, first, second);
             swap_pane_ids(second_child, first, second);
         }
@@ -644,33 +606,21 @@ fn remove_pane(node: Node, target: PaneId) -> Option<Node> {
     match node {
         Node::Pane(id) if id == target => None,
         Node::Pane(_) => Some(node),
-        Node::Split {
-            direction,
-            ratio,
-            first,
-            second,
-        } => match (remove_pane(*first, target), remove_pane(*second, target)) {
-            (None, Some(s)) => Some(s),
-            (Some(f), None) => Some(f),
-            (Some(f), Some(s)) => Some(Node::Split {
-                direction,
-                ratio,
-                first: Box::new(f),
-                second: Box::new(s),
-            }),
-            (None, None) => None,
-        },
+        Node::Split { direction, ratio, first, second } => {
+            match (remove_pane(*first, target), remove_pane(*second, target)) {
+                (None, Some(s)) => Some(s),
+                (Some(f), None) => Some(f),
+                (Some(f), Some(s)) => {
+                    Some(Node::Split { direction, ratio, first: Box::new(f), second: Box::new(s) })
+                }
+                (None, None) => None,
+            }
+        }
     }
 }
 
 fn set_ratio_at(node: &mut Node, path: &[bool], new_ratio: f32) -> bool {
-    if let Node::Split {
-        ratio,
-        first,
-        second,
-        ..
-    } = node
-    {
+    if let Node::Split { ratio, first, second, .. } = node {
         if path.is_empty() {
             *ratio = new_ratio;
             true
@@ -685,13 +635,7 @@ fn set_ratio_at(node: &mut Node, path: &[bool], new_ratio: f32) -> bool {
 }
 
 fn get_ratio_at(node: &Node, path: &[bool]) -> Option<f32> {
-    if let Node::Split {
-        ratio,
-        first,
-        second,
-        ..
-    } = node
-    {
+    if let Node::Split { ratio, first, second, .. } = node {
         if path.is_empty() {
             Some(*ratio)
         } else if path[0] {
@@ -731,12 +675,7 @@ mod tests {
 
     #[test]
     fn split_paths_preserve_preorder_geometry_and_resize_targets() {
-        let ids = [
-            PaneId::alloc(),
-            PaneId::alloc(),
-            PaneId::alloc(),
-            PaneId::alloc(),
-        ];
+        let ids = [PaneId::alloc(), PaneId::alloc(), PaneId::alloc(), PaneId::alloc()];
         let mut layout = TileLayout::from_saved(
             Node::Split {
                 direction: Direction::Horizontal,
@@ -751,18 +690,8 @@ mod tests {
         assert_eq!(splits.len(), 3);
         for (split, (path, direction, pos, rect)) in splits.iter().zip([
             (vec![], Direction::Horizontal, 63, area),
-            (
-                vec![false],
-                Direction::Vertical,
-                47,
-                Rect::new(3, 7, 60, 80),
-            ),
-            (
-                vec![true],
-                Direction::Vertical,
-                27,
-                Rect::new(63, 7, 60, 80),
-            ),
+            (vec![false], Direction::Vertical, 47, Rect::new(3, 7, 60, 80)),
+            (vec![true], Direction::Vertical, 27, Rect::new(63, 7, 60, 80)),
         ]) {
             assert_eq!(
                 (split.path.clone(), split.direction, split.pos, split.area),
@@ -782,9 +711,7 @@ mod tests {
         let absent = PaneId::alloc();
         let before = pane_rects(&layout);
         let splits = split_snapshot(&layout);
-        assert!(layout
-            .split_pane(absent, Direction::Vertical, 0.5)
-            .is_none());
+        assert!(layout.split_pane(absent, Direction::Vertical, 0.5).is_none());
         for (target, moved) in [(absent, PaneId::alloc()), (root, second), (root, root)] {
             assert!(!layout.insert_pane_near(target, moved, Direction::Vertical, 0.3, true));
         }
@@ -803,9 +730,7 @@ mod tests {
         let bottom_left = layout.split_pane(root, Direction::Vertical, 0.4).unwrap();
         let right_rect = pane_rect(&layout, right);
         let focus = layout.focused();
-        let new = layout
-            .split_pane(bottom_left, Direction::Horizontal, f32::NAN)
-            .unwrap();
+        let new = layout.split_pane(bottom_left, Direction::Horizontal, f32::NAN).unwrap();
         assert_eq!(layout.pane_ids(), [root, bottom_left, new, right]);
         assert_eq!(pane_rect(&layout, right), right_rect);
         assert_eq!(layout.focused(), focus);
@@ -830,19 +755,11 @@ mod tests {
             (right, Direction::Vertical, 0.3),
             (root, Direction::Horizontal, f32::NAN),
         ] {
-            let (predicted, new_index) = layout
-                .panes_after_split(area, target, direction, ratio)
-                .unwrap();
+            let (predicted, new_index) =
+                layout.panes_after_split(area, target, direction, ratio).unwrap();
             let new_id = layout.split_pane(target, direction, ratio).unwrap();
-            let actual: Vec<_> = layout
-                .panes(area)
-                .into_iter()
-                .map(|info| info.rect)
-                .collect();
-            assert_eq!(
-                predicted.iter().map(|info| info.rect).collect::<Vec<_>>(),
-                actual
-            );
+            let actual: Vec<_> = layout.panes(area).into_iter().map(|info| info.rect).collect();
+            assert_eq!(predicted.iter().map(|info| info.rect).collect::<Vec<_>>(), actual);
             assert_eq!(layout.pane_ids()[new_index], new_id);
         }
         assert!(layout
@@ -860,9 +777,7 @@ mod tests {
             let mut leaves = std::collections::VecDeque::from([root]);
             for _ in 1..count {
                 let target = leaves.pop_front().unwrap();
-                let new = layout
-                    .split_pane(target, Direction::Horizontal, 0.5)
-                    .unwrap();
+                let new = layout.split_pane(target, Direction::Horizontal, 0.5).unwrap();
                 if balanced {
                     leaves.push_back(target);
                 }
@@ -946,12 +861,7 @@ mod tests {
         fn collect(node: &Node, out: &mut Vec<(Direction, f32)>) {
             match node {
                 Node::Pane(_) => {}
-                Node::Split {
-                    direction,
-                    ratio,
-                    first,
-                    second,
-                } => {
+                Node::Split { direction, ratio, first, second } => {
                     out.push((*direction, *ratio));
                     collect(first, out);
                     collect(second, out);
@@ -1207,10 +1117,7 @@ mod tests {
         };
         let panes = vec![focused.clone(), small_overlap_first, larger_overlap_second];
 
-        assert_eq!(
-            find_in_direction(&focused, NavDirection::Left, &panes),
-            Some(pane(3))
-        );
+        assert_eq!(find_in_direction(&focused, NavDirection::Left, &panes), Some(pane(3)));
     }
 
     #[test]
@@ -1303,9 +1210,7 @@ mod tests {
         let mut layout = sample_layout();
         layout.focus_pane(pane(4));
 
-        let new_id = layout
-            .split_pane(pane(1), Direction::Horizontal, 0.5)
-            .expect("target exists");
+        let new_id = layout.split_pane(pane(1), Direction::Horizontal, 0.5).expect("target exists");
 
         assert!(layout.pane_ids().contains(&new_id));
         assert_eq!(layout.focused(), pane(4));
@@ -1318,10 +1223,7 @@ mod tests {
         let mut layout = sample_layout();
         let ids = layout.pane_ids();
 
-        assert_eq!(
-            layout.split_pane(pane(99), Direction::Horizontal, 0.5),
-            None
-        );
+        assert_eq!(layout.split_pane(pane(99), Direction::Horizontal, 0.5), None);
 
         assert_eq!(layout.pane_ids(), ids);
     }
@@ -1343,9 +1245,8 @@ mod tests {
         let mut layout = sample_layout();
         layout.focus_pane(pane(4));
 
-        let new_id = layout
-            .split_pane(layout.focused(), Direction::Horizontal, 0.5)
-            .expect("target exists");
+        let new_id =
+            layout.split_pane(layout.focused(), Direction::Horizontal, 0.5).expect("target exists");
         assert!(layout.close_pane(new_id));
 
         assert_eq!(layout.focused(), pane(4));

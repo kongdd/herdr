@@ -22,10 +22,7 @@ fn stat(fd: libc::c_int) -> io::Result<libc::stat> {
 }
 
 fn invalid() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "invalid native snapshot source or destination",
-    )
+    io::Error::new(io::ErrorKind::InvalidInput, "invalid native snapshot source or destination")
 }
 
 pub(crate) fn clone_native_image_source(

@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import pty
+import re
 import select
 import signal
 import struct
@@ -60,11 +61,13 @@ class Terminal:
     def quit(self):
         self.buffer.clear()
         self.send(b"\x02q")
-        self.expect(b"Quit (Y)")
-        self.send(b"y")
         end=time.monotonic()+20
+        confirmed = False
         while time.monotonic()<end:
             self.read()
+            if not confirmed and b"Quit (Y)" in self.buffer:
+                self.send(b"y")
+                confirmed = True
             pid,status=os.waitpid(self.pid,os.WNOHANG)
             if pid:
                 self.closed=True
@@ -115,6 +118,59 @@ def leafs(n):
     if n["kind"]=="pane":
         return [n]
     return leafs(n["first"])+leafs(n["second"])
+
+def graphics_tests():
+    with tempfile.TemporaryDirectory(prefix="tsplit-graphics-") as d:
+        root = pathlib.Path(d)
+        env = {**os.environ, "TERM": "xterm-256color", "SHELL": "/bin/sh",
+               "PS1": "TSPLIT_READY> ", "XDG_STATE_HOME": str(root / "state"),
+               "XDG_CONFIG_HOME": str(root / "config")}
+        t = Terminal(root, env, ("--fresh",))
+        try:
+            t.expect(b"TSPLIT_READY")
+            t.read(0.5)
+            t.buffer.clear()
+            # The shell emits a Kitty APC into the pane, not into the outer PTY.
+            t.send(b"printf '\\033_Ga=T,f=32,i=7,p=3,s=1,v=1,c=1,r=1,q=2;/wAA/w==\\033\\\\'\r")
+            t.expect(b"\x1b_Ga=p,")
+            t.read(0.5)
+            commands = re.findall(rb"\x1b_G([^;]*);([^\x1b]*)\x1b\\", t.buffer)
+            upload = next((c for c, data in commands if c.startswith(b"a=t,") and data == b"/wAA/w=="), None)
+            show = next((c for c, _ in commands if c.startswith(b"a=p,")), None)
+            require(upload is not None and show is not None, "image upload or placement missing")
+            image_id = re.search(rb"(?:^|,)i=(\d+)", upload).group(1)
+            require(b",i=" + image_id + b"," in show, "placement references wrong image")
+            t.buffer.clear()
+            require(b"\x1b_G" not in t.read(1), "idle image rendered again")
+            t.send(b"printf '\\033_Ga=d,d=I,i=7,q=2;\\033\\\\'\r")
+            t.expect(b"\x1b_Ga=d,d=I,i=" + image_id + b",")
+
+            t.buffer.clear()
+            t.send(b"\x02v")
+            wait_state(t, root / "state", lambda d: len(leafs(d["tree"])) == 2)
+            t.read(0.5)
+            t.buffer.clear()
+            t.send(b"printf '\\033_Ga=T,f=32,i=7,p=3,s=1,v=1,c=80,r=1,q=2;/wAA/w==\\033\\\\'\r")
+            t.expect(b"\x1b_Ga=p,")
+            t.read(0.5)
+            shows = re.findall(rb"\x1b7\x1b\[(\d+);(\d+)H\x1b_G(a=p,[^;]*);", t.buffer)
+            require(shows, "split pane image placement missing")
+            _, col, show = shows[-1]
+            cols = re.search(rb"(?:^|,)c=(\d+)", show)
+            require(int(col) == 52 and cols is not None and int(cols.group(1)) == 49,
+                    "image was not clipped to the right split pane")
+            split_id = re.search(rb"(?:^|,)i=(\d+)", show).group(1)
+            t.quit()
+            require(b"\x1b_Ga=d,d=I,i=" + split_id + b"," in t.buffer,
+                    "image not cleared on quit")
+            print("Kitty image upload, placement, idle, deletion and split bounds passed", flush=True)
+        finally:
+            t.cleanup()
+
+
+graphics_tests()
+if "--graphics-only" in sys.argv[2:]:
+    sys.exit(0)
 
 with tempfile.TemporaryDirectory(prefix="tsplit-e2e-") as d:
     root=pathlib.Path(d)

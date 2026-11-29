@@ -79,9 +79,7 @@ unsafe extern "C" fn snapshot(
         let Ok(len) = usize::try_from(request.expected_len) else {
             return false;
         };
-        let Ok(source) = SOURCES
-            .get_or_init(FileStore::native_sources)
-            .snapshot(request.fd, len)
+        let Ok(source) = SOURCES.get_or_init(FileStore::native_sources).snapshot(request.fd, len)
         else {
             return false;
         };
@@ -110,9 +108,7 @@ unsafe extern "C" fn read(context: *mut c_void, dest: *mut u8, len: usize) -> bo
         if len != source.len() || len > isize::MAX as usize {
             return false;
         }
-        source
-            .read_into(unsafe { std::slice::from_raw_parts_mut(dest, len) })
-            .is_ok()
+        source.read_into(unsafe { std::slice::from_raw_parts_mut(dest, len) }).is_ok()
     })
     .unwrap_or(false)
 }
@@ -138,26 +134,11 @@ mod tests {
             expected_len: 4,
         };
         unsafe {
-            assert!(!snapshot(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &request,
-                &mut out
-            ));
+            assert!(!snapshot(ptr::null_mut(), ptr::null_mut(), &request, &mut out));
             assert!(out.context.is_null());
             request.size = 0;
-            assert!(!snapshot(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &request,
-                &mut out
-            ));
-            assert!(!snapshot(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null(),
-                &mut out
-            ));
+            assert!(!snapshot(ptr::null_mut(), ptr::null_mut(), &request, &mut out));
+            assert!(!snapshot(ptr::null_mut(), ptr::null_mut(), ptr::null(), &mut out));
             assert!(out.context.is_null());
             release(ptr::null_mut());
         }
