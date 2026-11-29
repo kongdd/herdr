@@ -37,7 +37,8 @@ jobs:
           echo "$RUNNER_TEMP/julia-1.10.13/bin" >> "$GITHUB_PATH"
       - name: Exercise Julia REPL, Vim and htop in real PTYs (Linux)
         if: runner.os == 'Linux'
-        run: cargo test -p tsplit application_smoke:: -- --ignored --test-threads=1 --nocapture
+        run: |
+          cargo test -p tsplit application_smoke:: -- --ignored --test-threads=1 --nocapture
       - run: cargo build --release -p tsplit
       - uses: actions/upload-artifact@v6
         with:
