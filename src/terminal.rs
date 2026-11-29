@@ -12,7 +12,7 @@ impl Pane{
  pub fn new(area:Rect)->Result<Self>{
  let (w,h)=(area.width.max(1),area.height.max(1));
  let pair=native_pty_system().openpty(PtySize{rows:h,cols:w,pixel_width:0,pixel_height:0}).map_err(|e|e.to_string())?;
- let mut cmd=CommandBuilder::new(std::env::var("SHELL").unwrap_or("/bin/sh".into()));cmd.env("TERM",ghostty::TERM);cmd.env("COLORTERM","truecolor");cmd.cwd(std::env::current_dir()?);
+ let mut cmd=default_shell();cmd.env("TERM",ghostty::TERM);cmd.env("COLORTERM","truecolor");cmd.cwd(std::env::current_dir()?);
  let mut terminal=Terminal::new(w,h,10000)?;let render=RenderState::new()?;
  let mut reader=pair.master.try_clone_reader().map_err(|e|e.to_string())?;
  let writer=Arc::new(Mutex::new(pair.master.take_writer().map_err(|e|e.to_string())?));
@@ -46,3 +46,41 @@ impl Pane{
 }
 fn color(c:Option<CellColor>)->Color{match c{Some(CellColor::Palette(i))=>Color::Indexed(i),Some(CellColor::Rgb(c))=>Color::Rgb(c.r,c.g,c.b),None=>Color::Reset}}
 impl Drop for Pane{fn drop(&mut self){let _=self.child.kill();let _=self.child.wait();}}
+
+fn default_shell()->CommandBuilder {
+ #[cfg(windows)]
+ { CommandBuilder::new_default_prog() }
+ #[cfg(not(windows))]
+ { CommandBuilder::new(std::env::var_os("SHELL").unwrap_or_else(||"/bin/sh".into())) }
+}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ #[test]
+ fn pty_shell_roundtrip_and_resize() {
+    let mut pane=Pane::new(Rect::new(0,0,80,24)).expect("spawn native shell");
+    pane.resize(Rect::new(0,0,60,20)).expect("resize PTY");
+    assert_eq!(pane.terminal.cols().unwrap(),60);
+    assert_eq!(pane.terminal.rows().unwrap(),20);
+    // Two fragments prevent mistaking the echoed command for its output.
+    #[cfg(windows)]
+    let command=b"echo TSPLIT_%COMPUTERNAME%_OK\r";
+    #[cfg(not(windows))]
+    let command=b"printf 'TSPLIT_%s_OK\\n' CHECK\r";
+    #[cfg(windows)]
+    let expected=format!("TSPLIT_{}_OK",std::env::var("COMPUTERNAME").expect("COMPUTERNAME"));
+    #[cfg(not(windows))]
+    let expected="TSPLIT_CHECK_OK".to_string();
+    pane.send(command).expect("write to native PTY");
+    let deadline=std::time::Instant::now()+std::time::Duration::from_secs(15);
+    let mut found=false;
+    while std::time::Instant::now()<deadline {
+       assert!(!pane.pump(),"shell exited before responding");
+       let screen=pane.terminal.read_text_viewport((0,0),(59,19),false).unwrap_or_default();
+       if screen.contains(&expected){found=true;break}
+       thread::sleep(std::time::Duration::from_millis(30));
+    }
+    assert!(found,"native PTY did not render expected shell output");
+ }
+}
