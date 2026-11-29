@@ -27,10 +27,14 @@ jobs:
       - name: Install interactive smoke-test tools (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y vim htop ncurses-term
-      - uses: julia-actions/setup-julia@v2
+      - name: Install checksum-verified Julia 1.10.13 (Linux)
         if: runner.os == 'Linux'
-        with:
-          version: '1.10'
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://julialang-s3.julialang.org/bin/linux/x64/1.10/julia-1.10.13-linux-x86_64.tar.gz -o "$RUNNER_TEMP/julia.tar.gz"
+          echo "f2bfa080db29b50a9bf250f69e9acdcfd8b7c49409dee5e55588f986706fb8bd  $RUNNER_TEMP/julia.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/julia.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/julia-1.10.13/bin" >> "$GITHUB_PATH"
       - name: Exercise Julia REPL, Vim and htop in real PTYs (Linux)
         if: runner.os == 'Linux'
         run: cargo test -p tsplit application_smoke:: -- --ignored --test-threads=1 --nocapture

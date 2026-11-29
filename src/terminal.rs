@@ -268,21 +268,21 @@ mod application_smoke{
  #[test]
  #[ignore = "requires installed applications; CI runs explicitly"]
  fn interactive_vim(){
- let mut p=launch();p.send(b"vim -Nu NONE -n -i NONE -c 'set noswapfile'\r").unwrap();wait_for(&mut p,"VIM",15);
+ let mut p=launch();p.send(b"vim -Nu NONE -n -i NONE -c 'set noswapfile' -c 'echo \"TSPLIT_\" . \"VIM_READY\"' ; printf 'TSPLIT_%s_EXIT\\n' VIM\r").unwrap();wait_for(&mut p,"TSPLIT_VIM_READY",15);
  p.send(b"iTSPLIT_VIM_EDIT\x1b").unwrap();wait_for(&mut p,"TSPLIT_VIM_EDIT",10);
- p.send(b":q!\r").unwrap();p.send(b"printf 'TSPLIT_%s_EXIT\\n' VIM\r").unwrap();wait_for(&mut p,"TSPLIT_VIM_EXIT",15);
+ p.send(b":q!\r").unwrap();wait_for(&mut p,"TSPLIT_VIM_EXIT",15);
  }
  #[test]
  #[ignore = "requires installed applications; CI runs explicitly"]
  fn interactive_htop(){
- let mut p=launch();p.send(b"TERM=xterm-256color htop\r").unwrap();wait_for(&mut p,"Tasks:",15);
- p.send(b"q").unwrap();p.send(b"printf 'TSPLIT_%s_EXIT\\n' HTOP\r").unwrap();wait_for(&mut p,"TSPLIT_HTOP_EXIT",15);
+ let mut p=launch();p.send(b"TERM=xterm-256color htop ; printf 'TSPLIT_%s_EXIT\\n' HTOP\r").unwrap();wait_for(&mut p,"Tasks:",15);
+ p.send(b"q").unwrap();wait_for(&mut p,"TSPLIT_HTOP_EXIT",15);
  }
  #[test]
  #[ignore = "requires installed applications; CI runs explicitly"]
  fn interactive_julia(){
- let mut p=launch();p.send(b"julia --startup-file=no --history-file=no --banner=no\r").unwrap();wait_for(&mut p,"julia>",60);
+ let mut p=launch();p.send(b"julia --startup-file=no --history-file=no --banner=no ; printf 'TSPLIT_%s_EXIT\\n' JULIA\r").unwrap();wait_for(&mut p,"julia>",60);
  p.send(b"println(\"TSPLIT_\" * \"JULIA_OK\")\r").unwrap();wait_for(&mut p,"TSPLIT_JULIA_OK",60);
- p.send(b"exit()\r").unwrap();p.send(b"printf 'TSPLIT_%s_EXIT\\n' JULIA\r").unwrap();wait_for(&mut p,"TSPLIT_JULIA_EXIT",30);
+ p.send(b"exit()\r").unwrap();wait_for(&mut p,"TSPLIT_JULIA_EXIT",30);
  }
 }
