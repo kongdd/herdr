@@ -7,6 +7,9 @@ mod terminal;
 mod cwd;
 mod selection;
 mod interaction;
+mod state;
+mod events;
+mod process;
 use std::{collections::HashMap,io,time::Duration};
 use crossterm::{execute,event::{self,Event,KeyCode,KeyEventKind,MouseEventKind,MouseButton,EnableMouseCapture,DisableMouseCapture,EnableBracketedPaste,DisableBracketedPaste},terminal::{enable_raw_mode,disable_raw_mode,EnterAlternateScreen,LeaveAlternateScreen}};
 use ratatui::{Terminal,backend::CrosstermBackend,layout::{Rect,Direction},widgets::{Block,Borders,Clear,Paragraph},style::{Color,Style}};
@@ -49,12 +52,12 @@ struct Menu{x:u16,y:u16,selected:usize}
 impl Menu{
  fn rect(&self,a:Rect)->Rect{let w=38.min(a.width);let h=8.min(a.height);Rect::new(self.x.min(a.right().saturating_sub(w)),self.y.min(a.bottom().saturating_sub(h)),w,h)}
 }
-fn split(layout:&mut TileLayout,panes:&mut HashMap<PaneId,Pane>,area:Rect,d:Direction,mode:SplitCwd,startup:&std::path::Path,shell:Option<&str>)->Result<()>{
+fn split(layout:&mut TileLayout,panes:&mut HashMap<PaneId,Pane>,area:Rect,d:Direction,mode:SplitCwd,startup:&std::path::Path,shell:Option<&str>,wake:&events::Wake)->Result<()>{
  let focused=layout.focused();
  if let Some((rs,index))=layout.panes_after_split(area,focused,d,0.5){
  if rs.iter().all(|r|r.rect.width>=6&&r.rect.height>=4){
  let cwd=match mode{SplitCwd::Current=>panes[&focused].cwd().unwrap_or_else(||startup.to_path_buf()),SplitCwd::Startup=>startup.to_path_buf()};
- let pane=Pane::new_with_shell(inner(rs[index].rect),&cwd,shell)?;
+ let pane=Pane::new_with_wake(inner(rs[index].rect),&cwd,shell,Some(wake.clone()))?;
  if let Some(id)=layout.split_pane(focused,d,0.5){panes.insert(id,pane);layout.focus_pane(id);}
  }}
  Ok(())
@@ -105,19 +108,33 @@ mod quit_tests{
  }
 }
 
+fn save_layout(store:&mut Option<state::Store>,layout:&TileLayout,panes:&mut HashMap<PaneId,Pane>){
+ if let Some(store)=store{let snapshot=state::Snapshot::capture(layout,|id|panes.get_mut(&id).expect("layout pane exists").saved_cwd());let _=store.save(&snapshot);}
+}
 fn main()->Result<()>{
- let keys=Keys::load()?;let startup=std::env::current_dir()?;enable_raw_mode()?;let _restore=Restore;
+ let keys=Keys::load()?;let startup=std::env::current_dir()?;
+ let mut fresh=false;for arg in std::env::args().skip(1){match arg.as_str(){"--fresh"=>fresh=true,"--help"|"-h"=>{println!("Usage: tsplit [--fresh]");return Ok(())},_=>return Err(format!("unknown argument: {arg}").into())}}
+ let mut store=if keys.remember_layout{state::Store::new(&startup)}else{None};
+ let restored=if fresh{None}else{store.as_mut().and_then(|s|s.load()).and_then(|s|s.restore(&startup))};
+ enable_raw_mode()?;let _restore=Restore;
  execute!(io::stdout(),EnterAlternateScreen,EnableBracketedPaste,EnableMouseCapture)?;
  let mut ui=Terminal::new(CrosstermBackend::new(io::stdout()))?;
- let (mut layout,id)=TileLayout::new();let s=ui.size()?;
- let mut panes=HashMap::from([(id,Pane::new_with_shell(inner(Rect::new(0,0,s.width,s.height)),&startup,keys.shell.as_deref())?)]);
+ let (wake_tx,wake_rx)=std::sync::mpsc::sync_channel(1);
+ let input=events::Input::start(wake_tx.clone());
+ let (mut layout,paths)=restored.unwrap_or_else(||{let(l,id)=TileLayout::new();(l,HashMap::from([(id,startup.clone())]))});let s=ui.size()?;
+ let mut panes=HashMap::new();for p in layout.panes(Rect::new(0,0,s.width,s.height)){let cwd=paths.get(&p.id).unwrap_or(&startup);panes.insert(p.id,Pane::new_with_wake(inner(p.rect),cwd,keys.shell.as_deref(),Some(wake_tx.clone()))?);}
+ let mut dirty=true;let mut last_size=None;let mut last_save=std::time::Instant::now();
  let mut prefix=false;let mut menu:Option<Menu>=None;let mut confirm_quit=false;
  let mut zoom=false;let mut selection:Option<selection::Selection>=None;let mut border_drag:Option<interaction::BorderDrag>=None;let mut last_border:Option<(Vec<bool>,std::time::Instant)>=None;let mut app_mouse:Option<PaneId>=None;
  loop{
  let s=ui.size()?;let area=Rect::new(0,0,s.width,s.height);
- let dead:Vec<_>=panes.iter_mut().filter_map(|(id,p)|p.pump().then_some(*id)).collect();
- for id in dead{if panes.len()==1{return Ok(())}layout.close_pane(id);panes.remove(&id);menu=None;zoom=false;selection=None;border_drag=None;app_mouse=None;}
+ if last_size!=Some(area){dirty=true;last_size=Some(area);}
+ let dead:Vec<_>=panes.iter_mut().filter_map(|(id,p)|{let dead=p.pump();let damaged=p.take_damage();if damaged&&(!zoom||*id==layout.focused()){dirty=true}dead.then_some(*id)}).collect();
+ if last_save.elapsed()>=Duration::from_secs(2){save_layout(&mut store,&layout,&mut panes);last_save=std::time::Instant::now();}
+ if dead.len()==panes.len(){save_layout(&mut store,&layout,&mut panes);return Ok(())}
+ for id in dead{dirty=true;if panes.len()==1{save_layout(&mut store,&layout,&mut panes);return Ok(())}layout.close_pane(id);panes.remove(&id);menu=None;zoom=false;selection=None;border_drag=None;app_mouse=None;}
  let rects=visible_panes(&layout,area,zoom);for p in &rects{panes.get_mut(&p.id).unwrap().resize(inner(p.rect))?;}
+ if dirty{
  let mut err=None;
  ui.draw(|f|{
  for p in &rects{if p.rect.width==0||p.rect.height==0{continue}
@@ -140,11 +157,13 @@ fn main()->Result<()>{
  if b.height>0{f.render_widget(Paragraph::new(" Cancel (N/Esc) ").style(Style::default().fg(Color::Black).bg(Color::White)),cancel);f.render_widget(Paragraph::new(" Quit (Y) ").style(Style::default().fg(Color::Red)),quit);}
  }
  })?;if let Some(e)=err{return Err(e)}
- if !event::poll(Duration::from_millis(30))?{continue}
- let ev=event::read()?;
+ dirty=false;
+ }
+ let Some(ev)=input.next(&wake_rx)? else{continue};
+ if !matches!(&ev,Event::Mouse(e) if e.kind==MouseEventKind::Moved){dirty=true;}
  if confirm_quit{
  match quit_decision(&ev,area){
- QuitDecision::Confirm=>return Ok(()),
+ QuitDecision::Confirm=>{save_layout(&mut store,&layout,&mut panes);return Ok(())},
  QuitDecision::Cancel=>{confirm_quit=false;prefix=false;}
  QuitDecision::Pending=>{}
  }
@@ -162,7 +181,7 @@ fn main()->Result<()>{
  let a=inner(m.rect(area));if contains(a,e.column,e.row)&&e.kind==MouseEventKind::Down(MouseButton::Left){chosen=Some((e.row-a.y) as usize)}else{close=true}
  },_=>{}
  }
- if let Some(i)=chosen{menu=None;match i{0|1=>{zoom=false;selection=None;split(&mut layout,&mut panes,area,if i==0{Direction::Horizontal}else{Direction::Vertical},keys.split_cwd,&startup,keys.shell.as_deref())?;},2=>{zoom=!zoom;selection=None;},3=>{zoom=false;selection=None;interaction::equalize(&mut layout,area);},4=>{if panes.len()==1{return Ok(())}let focused=layout.focused();layout.close_pane(focused);panes.remove(&focused);zoom=false;selection=None;},5=>{confirm_quit=true;},_=>{}}}
+ if let Some(i)=chosen{menu=None;match i{0|1=>{zoom=false;selection=None;split(&mut layout,&mut panes,area,if i==0{Direction::Horizontal}else{Direction::Vertical},keys.split_cwd,&startup,keys.shell.as_deref(),&wake_tx)?;},2=>{zoom=!zoom;selection=None;},3=>{zoom=false;selection=None;interaction::equalize(&mut layout,area);},4=>{if panes.len()==1{save_layout(&mut store,&layout,&mut panes);return Ok(())}let focused=layout.focused();layout.close_pane(focused);panes.remove(&focused);zoom=false;selection=None;},5=>{confirm_quit=true;},_=>{}}}
  else if close{menu=None}
  continue
  }
@@ -213,12 +232,12 @@ fn main()->Result<()>{
  border_drag=None;last_border=None;app_mouse=None;let focused=layout.focused();if !prefix&&keys.is_prefix(k){prefix=true;continue}
  let action=keys.action(prefix,k);let was_prefix=std::mem::take(&mut prefix);
  if let Some(a)=action{match a{
- Action::Right|Action::Down=>{zoom=false;selection=None;split(&mut layout,&mut panes,area,if a==Action::Right{Direction::Horizontal}else{Direction::Vertical},keys.split_cwd,&startup,keys.shell.as_deref())?;},
+ Action::Right|Action::Down=>{zoom=false;selection=None;split(&mut layout,&mut panes,area,if a==Action::Right{Direction::Horizontal}else{Direction::Vertical},keys.split_cwd,&startup,keys.shell.as_deref(),&wake_tx)?;},
  Action::Zoom=>{zoom=!zoom;selection=None;}
  Action::Equalize=>{zoom=false;selection=None;interaction::equalize(&mut layout,area);}
  Action::Menu=>{if let Some(p)=rects.iter().find(|p|p.id==focused){menu=Some(Menu{x:p.rect.x+1,y:p.rect.y+1,selected:0});}}
  Action::Quit=>{confirm_quit=true;menu=None;}
- Action::Close=>{if panes.len()==1{return Ok(())}layout.close_pane(focused);panes.remove(&focused);zoom=false;selection=None;}
+ Action::Close=>{if panes.len()==1{save_layout(&mut store,&layout,&mut panes);return Ok(())}layout.close_pane(focused);panes.remove(&focused);zoom=false;selection=None;}
  Action::FocusLeft|Action::FocusRight|Action::FocusUp|Action::FocusDown=>{selection=None;let rects=layout.panes(area);let d=match a{Action::FocusLeft=>NavDirection::Left,Action::FocusRight=>NavDirection::Right,Action::FocusUp=>NavDirection::Up,_=>NavDirection::Down};if let Some(p)=rects.iter().find(|p|p.id==focused){if let Some(id)=layout::find_in_direction(p,d,&rects){layout.focus_pane(id)}}}
  _=>{zoom=false;selection=None;let d=match a{Action::ResizeLeft=>NavDirection::Left,Action::ResizeRight=>NavDirection::Right,Action::ResizeUp=>NavDirection::Up,_=>NavDirection::Down};let before=layout.splits(area);layout.resize_focused(d,0.05,area);if layout.panes(area).iter().any(|p|p.rect.width<6||p.rect.height<4){for s in before{layout.set_ratio_at(&s.path,s.ratio);}}}
  }}else if !was_prefix||keys.is_prefix(k){selection=None;let p=panes.get_mut(&focused).unwrap();p.follow_output();p.send(&input::encode(&p.terminal,k))?;}

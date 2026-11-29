@@ -9,12 +9,15 @@ pub struct Pane {
  master:Box<dyn MasterPty+Send>,child:Box<dyn Child+Send+Sync>,
  writer:Arc<Mutex<Box<dyn Write+Send>>>,rx:Receiver<Vec<u8>>,
  pub terminal:Terminal, render:RenderState, size:(u16,u16),
+ wake:Option<crate::events::Wake>,damage:bool,initial_cwd:PathBuf,pid:Option<u32>,
+ #[cfg(windows)] job:Option<crate::process::Job>,
  #[cfg(windows)] cwd_report:crate::cwd::CwdReport,
 }
 impl Pane{
  pub fn new(area:Rect)->Result<Self>{Self::new_at(area,&std::env::current_dir()?)}
  pub fn new_at(area:Rect,cwd:&Path)->Result<Self>{Self::new_with_shell(area,cwd,None)}
- pub fn new_with_shell(area:Rect,cwd:&Path,shell:Option<&str>)->Result<Self>{
+ pub fn new_with_shell(area:Rect,cwd:&Path,shell:Option<&str>)->Result<Self>{Self::new_with_wake(area,cwd,shell,None)}
+ pub fn new_with_wake(area:Rect,cwd:&Path,shell:Option<&str>,wake:Option<crate::events::Wake>)->Result<Self>{
  let (w,h)=(area.width.max(1),area.height.max(1));
  let pair=native_pty_system().openpty(PtySize{rows:h,cols:w,pixel_width:0,pixel_height:0}).map_err(|e|e.to_string())?;
  let mut cmd=shell.map(CommandBuilder::new).unwrap_or_else(default_shell);cmd.env("TERM",ghostty::TERM);cmd.env("COLORTERM","truecolor");cmd.cwd(cwd);
@@ -24,9 +27,10 @@ impl Pane{
  let writer=Arc::new(Mutex::new(pair.master.take_writer().map_err(|e|e.to_string())?));
  let callback=writer.clone();terminal.set_write_pty_callback(move |b|{if let Ok(mut w)=callback.lock(){let _=w.write_all(b);}})?;
  let child=pair.slave.spawn_command(cmd).map_err(|e|e.to_string())?;drop(pair.slave);
+ let pid=child.process_id();#[cfg(windows)] let job=crate::process::Job::attach(child.as_ref());
  let (tx,rx)=mpsc::sync_channel(64);
- thread::spawn(move||{let mut buf=[0;8192];loop{match reader.read(&mut buf){Ok(0)=>break,Ok(n)=>if tx.send(buf[..n].to_vec()).is_err(){break},Err(e) if e.kind()==std::io::ErrorKind::Interrupted=>continue,Err(_)=>break}}});
- Ok(Self{master:pair.master,child,writer,rx,terminal,render,size:(w,h),#[cfg(windows)] cwd_report:Default::default()})
+ let signal=wake.clone();thread::spawn(move||{let mut buf=[0;8192];loop{match reader.read(&mut buf){Ok(0)=>break,Ok(n)=>{if tx.send(buf[..n].to_vec()).is_err(){break}if let Some(w)=&signal{crate::events::notify(w);}},Err(e) if e.kind()==std::io::ErrorKind::Interrupted=>continue,Err(_)=>break}}if let Some(w)=&signal{crate::events::notify(w);}});
+ Ok(Self{master:pair.master,child,writer,rx,terminal,render,size:(w,h),wake,damage:true,initial_cwd:cwd.to_path_buf(),pid,#[cfg(windows)] job,#[cfg(windows)] cwd_report:Default::default()})
  }
  pub fn scroll_metrics(&self)->Option<ScrollMetrics>{
  let s=self.terminal.scrollbar().ok()?;
@@ -58,7 +62,9 @@ impl Pane{
  #[cfg(windows)] if let Some(p)=self.cwd_report.latest().filter(|p|p.is_dir()){return Some(p.to_path_buf())}
  self.child.process_id().and_then(crate::cwd::process_cwd).filter(|p|p.is_absolute()&&p.is_dir())}
  pub fn send(&self,b:&[u8])->Result<()>{let mut w=self.writer.lock().map_err(|_|"PTY lock poisoned")?;w.write_all(b)?;w.flush()?;Ok(())}
- pub fn pump(&mut self)->bool{for _ in 0..64{match self.rx.try_recv(){Ok(b)=>{#[cfg(windows)] self.cwd_report.observe(&b);self.terminal.write(&b);},Err(_)=>break}}self.child.try_wait().ok().flatten().is_some()}
+ pub fn pump(&mut self)->bool{for i in 0..64{match self.rx.try_recv(){Ok(b)=>{#[cfg(windows)] self.cwd_report.observe(&b);self.terminal.write(&b);self.damage=true;if i==63{if let Some(w)=&self.wake{crate::events::notify(w);}}},Err(_)=>break}}self.child.try_wait().ok().flatten().is_some()}
+ pub fn take_damage(&mut self)->bool{std::mem::take(&mut self.damage)}
+ pub fn saved_cwd(&mut self)->PathBuf{if let Some(p)=self.cwd(){self.initial_cwd=p;}self.initial_cwd.clone()}
  pub fn resize(&mut self,a:Rect)->Result<()>{let(w,h)=(a.width.max(1),a.height.max(1));if self.size!=(w,h){self.terminal.resize(w,h,0,0)?;self.master.resize(PtySize{rows:h,cols:w,pixel_width:0,pixel_height:0}).map_err(|e|e.to_string())?;self.size=(w,h)}Ok(())}
  pub fn draw(&mut self,f:&mut Frame,a:Rect,focus:bool)->Result<()>{
  if a.width==0||a.height==0{return Ok(())}
@@ -67,9 +73,10 @@ impl Pane{
  let mut rows=RowIterator::new()?;let mut cells=RowCells::new()?;let mut iter=self.render.populate_row_iterator(&mut rows)?;let mut y=0;
  while y<a.height && iter.next(){let mut row=iter.populate_cells(&mut cells)?;let mut x=0;
  while x<a.width && row.next(){
- let data=row.basic_data()?;if !matches!(data.wide,CellWide::SpacerTail|CellWide::SpacerHead){
- let mut symbol=row.grapheme_text()?;if symbol.is_empty()||data.style.invisible{symbol=" ".into()}
- let mut st=Style::default().fg(color(data.style.fg_color)).bg(color(data.style.bg_color.or(row.content_bg_color()?)));
+ let data=row.basic_data()?;if !matches!(data.wide,CellWide::SpacerTail){
+ let mut symbol=row.grapheme_text()?;if symbol.is_empty()||data.style.invisible||data.wide==CellWide::SpacerHead{symbol=" ".into()}
+ let fg=data.style.fg_color.or(row.fg_color()?.map(CellColor::Rgb));let bg=data.style.bg_color.or(row.content_bg_color()?).or(row.bg_color()?.map(CellColor::Rgb));
+ let mut st=Style::default().fg(color(fg)).bg(color(bg));
  for (on,m) in [(data.style.bold,Modifier::BOLD),(data.style.italic,Modifier::ITALIC),(data.style.faint,Modifier::DIM),(data.style.inverse,Modifier::REVERSED),(data.style.underlined,Modifier::UNDERLINED),(data.style.strikethrough,Modifier::CROSSED_OUT),(data.style.blink,Modifier::SLOW_BLINK)]{if on{st=st.add_modifier(m)}}
  if let Some(c)=f.buffer_mut().cell_mut((a.x+x,a.y+y)){c.set_symbol(&symbol).set_style(st);}
  }x+=1;
@@ -80,7 +87,11 @@ impl Pane{
  }
 }
 fn color(c:Option<CellColor>)->Color{match c{Some(CellColor::Palette(i))=>Color::Indexed(i),Some(CellColor::Rgb(c))=>Color::Rgb(c.r,c.g,c.b),None=>Color::Reset}}
-impl Drop for Pane{fn drop(&mut self){let _=self.child.kill();let _=self.child.wait();}}
+impl Drop for Pane{fn drop(&mut self){
+ #[cfg(unix)] if let Some(pid)=self.pid{crate::process::cleanup_session(pid);}
+ #[cfg(windows)] {if let Some(job)=self.job.take(){drop(job)}else if self.child.try_wait().ok().flatten().is_none(){if let Some(pid)=self.pid{crate::process::fallback_tree(pid);}}}
+ let _=self.child.kill();let _=self.child.wait();
+}}
 
 #[cfg(windows)]
 const WINDOWS_POWERSHELL_SHELL_INTEGRATION_COMMAND: &str = r"if ($null -eq $global:__TsplitOriginalPrompt) { $global:__TsplitOriginalPrompt = $function:prompt; function global:prompt { $out = @(& $global:__TsplitOriginalPrompt) -join ' '; $loc = $ExecutionContext.SessionState.Path.CurrentLocation; if ($loc.Provider.Name -eq 'FileSystem') { try { [Environment]::CurrentDirectory = $loc.ProviderPath } catch {}; $esc = [string][char]27; $out += $esc + ']9;9;' + $loc.ProviderPath + $esc + '\' }; $out } }";
@@ -218,4 +229,21 @@ fn ghostty_scroll_and_selection_history(){
  assert!(text.contains("line 00"));
  term.scroll_viewport_bottom();
  assert_eq!(term.scrollbar().unwrap().offset,bottom.offset);
+}
+
+#[cfg(test)]
+#[test]
+fn unicode_and_truecolor(){
+ let mut term=Terminal::new(40,5,100).unwrap();
+ term.write("中文🙂e\u{301}".as_bytes());
+ let text=term.read_text_viewport((0,0),(10,0),false).unwrap();
+ assert!(text.contains("中文🙂e\u{301}"));
+ assert_eq!(term.screen_cell(0,0).unwrap().0,CellWide::Wide);
+ assert_eq!(term.screen_cell(1,0).unwrap().0,CellWide::SpacerTail);
+ term.write(b"\r\n\x1b[38;2;12;34;56mX\x1b[0m");
+ let mut render=RenderState::new().unwrap();render.update(&term).unwrap();
+ let mut rows=RowIterator::new().unwrap();let mut cells=RowCells::new().unwrap();
+ let mut iter=render.populate_row_iterator(&mut rows).unwrap();assert!(iter.next());assert!(iter.next());
+ let mut row=iter.populate_cells(&mut cells).unwrap();assert!(row.next());
+ assert_eq!(row.basic_data().unwrap().style.fg_color,Some(CellColor::Rgb(ghostty::RgbColor{r:12,g:34,b:56})));
 }

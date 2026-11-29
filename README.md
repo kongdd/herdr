@@ -9,6 +9,7 @@ Default splits: Alt+Right / Alt+Down on Windows and Linux; Ctrl+Right / Ctrl+Dow
 ```toml
 shell = "auto"
 split_cwd = "current" # or "startup"
+remember_layout = true
 
 [keys]
 prefix = "ctrl+b"
@@ -27,7 +28,7 @@ CI builds and tests all three operating systems, including native PTY shell I/O 
 
 ## SSH
 
-Run `ssh -t user@host tsplit` (or log in and run `tsplit`). Defaults follow the OS running tsplit, not the local SSH client. For a Mac client connecting to Linux, set the Ctrl bindings shown above on the remote host. Disable conflicting OS/terminal shortcuts (macOS Mission Control may capture Ctrl+Right/Down). Legacy terminals may not distinguish Ctrl+Shift+Q from Ctrl+Q (or Ctrl+Shift+W from Ctrl+W). Use the menu or configure a prefix binding such as quit = "prefix+q" when necessary. The terminal must forward modified arrows and mouse reporting; the keyboard menu works without mouse forwarding. SSH disconnect ends this foreground tool; no persistence is provided.
+Run `ssh -t user@host tsplit` (or log in and run `tsplit`). Defaults follow the OS running tsplit, not the local SSH client. For a Mac client connecting to Linux, set the Ctrl bindings shown above on the remote host. Disable conflicting OS/terminal shortcuts (macOS Mission Control may capture Ctrl+Right/Down). Legacy terminals may not distinguish Ctrl+Shift+Q from Ctrl+Q (or Ctrl+Shift+W from Ctrl+W). Use the menu or configure a prefix binding such as quit = "prefix+q" when necessary. The terminal must forward modified arrows and mouse reporting; the keyboard menu works without mouse forwarding. SSH disconnect ends this foreground tool; live processes are not retained; layout snapshots are independent of the SSH connection.
 
 New splits inherit the focused shell's current working directory by default, including after cd. Set top-level `split_cwd = "startup"` to use the directory where tsplit was launched instead. Current mode falls back to that directory if process cwd lookup fails. Run tsplit on the remote host to inherit remote directories; it cannot inspect the remote cwd of a nested ssh process running inside a local pane.
 
@@ -38,3 +39,11 @@ The release job reads the version from Cargo.toml and publishes a new prerelease
 ## Pane interaction
 
 Drag an internal border to resize; double-click it to reset that split to 50:50. Maximize/restore the focused pane with Alt+Shift+M (macOS: Ctrl+Shift+M); other panes keep running. Equalize Panes resets each BSP split to 50:50 (Alt+Shift+E or Ctrl+Shift+E). Mouse wheel scrolls three lines through the pane's existing Ghostty history. Drag left mouse button to select and copy on release. Local copy uses system clipboard helpers, remote SSH uses OSC 52 (terminal must allow it). Applications that request mouse tracking receive mouse events; hold Shift to select or scroll locally instead. Right click remains the tsplit menu. Pixel-accurate mouse reporting is not supported. Menus, scrollback and selection reuse the original Herdr BSP, Ghostty VT and selection algorithms, without the Herdr client/server layer. Interactive mouse/clipboard compatibility still needs manual verification.
+
+## Directory layout restoration
+
+By default, `tsplit` saves the split tree, ratios, focused pane and per-pane working directories under the user state directory (Linux/macOS: `$XDG_STATE_HOME` or `~/.local/state/tsplit/layouts`; Windows: `%LOCALAPPDATA%/tsplit/layouts`). The canonical launch directory selects the snapshot. Quit and start again in the same directory to restore the layout with fresh shells. Deleted directories fall back to the launch directory. No processes, terminal output or commands are restored. Use `tsplit --fresh` to start over or `remember_layout = false` to disable persistence. Concurrent instances in one directory use last-writer-wins; invalid snapshots are ignored. Snapshots are atomically replaced only when contents change, on a periodic checkpoint and normal exit.
+
+## Resource and compatibility acceptance
+
+PTY output and terminal input wake the main loop via a bounded coalesced channel. Idle frames are not redrawn; periodic checks remain for child status and layout checkpoints. Unix teardown targets the pane's own PTY session, including foreground/background jobs within it. Windows uses a kill-on-close Job Object with a process-tree fallback if attachment fails. Processes deliberately detached into another Unix session are outside this ownership boundary. Automated tests cover layout restoration, wake coalescing, PTY I/O, scrolling, Unicode and RGB styles. Real interactive Julia REPL, Vim, htop, Pi and Claude Code, SSH client clipboard behavior and idle CPU/power measurements require separate end-to-end acceptance.
