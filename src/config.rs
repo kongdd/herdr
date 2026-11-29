@@ -19,7 +19,7 @@ fn chord(s:&str)->Result<Chord,String>{
 fn event(k:KeyEvent)->Chord{(match k.code{KeyCode::Char(c)=>KeyCode::Char(c.to_ascii_lowercase()),c=>c},k.modifiers)}
 impl Keys{
  pub fn load()->Result<Self,Box<dyn std::error::Error>>{
- let path=std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(||std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".config"))).map(|p|p.join("tsplit/config.toml"));
+ let path=std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(config_home).map(|p|p.join("tsplit/config.toml"));
  let mut overrides=HashMap::new();if let Some(p)=path{match std::fs::read_to_string(p){Ok(s)=>overrides=toml::from_str::<File>(&s)?.keys,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e.into())}}
  Ok(Self::parse(overrides)?)
  }
@@ -35,3 +35,10 @@ impl Keys{
  pub fn action(&self,p:bool,k:KeyEvent)->Option<Action>{self.bindings.get(&(p,event(k))).copied()}
 }
 #[cfg(test)] mod tests{use super::*;#[test]fn defaults(){let k=Keys::parse(HashMap::new()).unwrap();assert_eq!(k.action(true,KeyEvent::new(KeyCode::Char('v'),KeyModifiers::NONE)),Some(Action::Right));}#[test]fn duplicate(){assert!(Keys::parse(HashMap::from([("split_right".into(),"prefix+x".into())])).is_err());}}
+
+fn config_home()->Option<PathBuf>{
+ #[cfg(windows)]
+ {std::env::var_os("APPDATA").map(PathBuf::from)}
+ #[cfg(not(windows))]
+ {std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".config"))}
+}
