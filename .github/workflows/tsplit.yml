@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: tsplit-ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     strategy:
@@ -95,6 +98,11 @@ jobs:
           set -euo pipefail
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
           tag="tsplit-v$version"
+          head="$(gh api "repos/$GH_REPO/branches/tsplit" --jq .commit.sha)"
+          if [[ "$head" != "$TESTED_SHA" ]]; then
+            echo "::notice::Superseded commit; retaining CI artifacts without publishing."
+            exit 0
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "::notice::Release $tag already exists; bump Cargo.toml version to publish a new release. Existing assets retained."
             exit 0

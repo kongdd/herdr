@@ -1,6 +1,6 @@
 [package]
 name = "tsplit"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 license = "Apache-2.0"
 description = "Minimal foreground terminal splitter"
@@ -25,6 +25,7 @@ portable-pty = { path = "vendor/portable-pty" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+signal-hook = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Wdk_System_Threading","Win32_Foundation","Win32_System_Diagnostics_Debug","Win32_System_Kernel","Win32_System_Threading","Win32_System_JobObjects","Win32_Security"] }

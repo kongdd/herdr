@@ -286,3 +286,29 @@ mod application_smoke{
  p.send(b"exit()\r").unwrap();wait_for(&mut p,"TSPLIT_JULIA_EXIT",30);
  }
 }
+
+#[cfg(all(test,windows))]
+#[test]
+fn windows_owned_descendant_exits_on_pane_drop(){
+ use windows_sys::Win32::{Foundation::CloseHandle,System::Threading::{OpenProcess,GetExitCodeProcess,PROCESS_QUERY_LIMITED_INFORMATION}};
+ let d=tempfile::tempdir().unwrap();let file=d.path().join("child.pid");
+ let shell=find_powershell().expect("PowerShell available on Windows CI");
+ let mut p=Pane::new_with_shell(Rect::new(0,0,100,30),d.path(),Some(shell.to_str().unwrap())).unwrap();
+ let exe=shell.to_string_lossy().replace('\'', "''");
+ let path=file.to_string_lossy().replace('\'', "''");
+ p.send(format!("$p = Start-Process -NoNewWindow -PassThru -FilePath '{}' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 300'; [IO.File]::WriteAllText('{}', [string]$p.Id)\r",exe,path).as_bytes()).unwrap();
+ let deadline=std::time::Instant::now()+std::time::Duration::from_secs(30);
+ let pid=loop{p.pump();if let Some(id)=std::fs::read_to_string(&file).ok().and_then(|s|s.trim().parse::<u32>().ok()){break id}
+ assert!(std::time::Instant::now()<deadline,"child process did not start");thread::sleep(std::time::Duration::from_millis(50));};
+ let handle=unsafe{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,0,pid)};
+ assert!(!handle.is_null(),"child handle");
+ drop(p);
+ let deadline=std::time::Instant::now()+std::time::Duration::from_secs(10);
+ let exited=loop{let mut code=0;let ok=unsafe{GetExitCodeProcess(handle,&mut code)}!=0;
+ if ok&&code!=259{break true}
+ if std::time::Instant::now()>=deadline{break false}
+ thread::sleep(std::time::Duration::from_millis(50));};
+ unsafe{CloseHandle(handle);}
+ if !exited{crate::process::fallback_tree(pid);}
+ assert!(exited,"owned child process survived pane drop");
+}

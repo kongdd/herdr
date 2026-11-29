@@ -114,6 +114,7 @@ fn save_layout(store:&mut Option<state::Store>,layout:&TileLayout,panes:&mut Has
 fn main()->Result<()>{
  let keys=Keys::load()?;let startup=std::env::current_dir()?;
  let mut fresh=false;for arg in std::env::args().skip(1){match arg.as_str(){"--fresh"=>fresh=true,"--help"|"-h"=>{println!("Usage: tsplit [--fresh]");return Ok(())},_=>return Err(format!("unknown argument: {arg}").into())}}
+ #[cfg(unix)] let shutdown={let flag=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));for sig in [signal_hook::consts::SIGTERM,signal_hook::consts::SIGHUP,signal_hook::consts::SIGINT]{signal_hook::flag::register(sig,flag.clone())?;}flag};
  let mut store=if keys.remember_layout{state::Store::new(&startup)}else{None};
  let restored=if fresh{None}else{store.as_mut().and_then(|s|s.load()).and_then(|s|s.restore(&startup))};
  enable_raw_mode()?;let _restore=Restore;
@@ -127,6 +128,7 @@ fn main()->Result<()>{
  let mut prefix=false;let mut menu:Option<Menu>=None;let mut confirm_quit=false;
  let mut zoom=false;let mut selection:Option<selection::Selection>=None;let mut border_drag:Option<interaction::BorderDrag>=None;let mut last_border:Option<(Vec<bool>,std::time::Instant)>=None;let mut app_mouse:Option<PaneId>=None;
  loop{
+ #[cfg(unix)] if shutdown.load(std::sync::atomic::Ordering::Relaxed){save_layout(&mut store,&layout,&mut panes);return Ok(())}
  let s=ui.size()?;let area=Rect::new(0,0,s.width,s.height);
  if last_size!=Some(area){dirty=true;last_size=Some(area);}
  let dead:Vec<_>=panes.iter_mut().filter_map(|(id,p)|{let dead=p.pump();let damaged=p.take_damage();checkpoint_pending|=damaged;if damaged&&(!zoom||*id==layout.focused()){dirty=true}dead.then_some(*id)}).collect();
