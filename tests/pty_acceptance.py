@@ -60,7 +60,7 @@ class Terminal:
     def quit(self):
         self.buffer.clear()
         self.send(b"\x02q")
-        self.expect(b"Close all panes and exit?")
+        self.expect(b"Quit (Y)")
         self.send(b"y")
         end=time.monotonic()+20
         while time.monotonic()<end:
