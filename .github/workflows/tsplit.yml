@@ -38,7 +38,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: tsplit-release
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           pattern: tsplit-*
@@ -62,9 +68,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=tsplit-v0.1.0
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          tag="tsplit-v$version"
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release already exists; refusing to replace tested assets automatically."
+            echo "::notice::Release $tag already exists; bump Cargo.toml version to publish a new release. Existing assets retained."
+            exit 0
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Tag $tag already exists without a release; inspect it before publishing."
             exit 1
           fi
-          gh release create "$tag" packages/* --target "$TESTED_SHA" --title "tsplit v0.1.0" --prerelease --notes "First split-only preview. Linux x86_64, macOS ARM64 and Windows x86_64 passed CI build and automated tests. Real SSH and interactive terminal compatibility are not yet fully verified."
+          gh release create "$tag" packages/* --target "$TESTED_SHA" --title "tsplit v$version" --prerelease --notes "Tested commit: $TESTED_SHA. Linux x86_64, macOS ARM64 and Windows x86_64 passed CI build and automated tests. Real SSH and interactive terminal compatibility are not yet fully verified."

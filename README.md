@@ -2,7 +2,7 @@
 
 Minimal foreground terminal splitter derived from Herdr 0.9.5 (Apache-2.0). No daemon, sessions, tabs or agents. Targets Linux, macOS and Windows (Windows 10 1809+ with ConPTY, preferably Windows Terminal).
 
-Requires Rust (see rust-toolchain.toml) and Zig 0.16.0. Run `cargo build --release` and `target/release/tsplit` (Windows: `target/release/tsplit.exe`). This initial extraction is not yet build- or runtime-verified.
+Requires Rust (see rust-toolchain.toml) and Zig 0.16.0. Run `cargo build --release` and `target/release/tsplit` (Windows: `target/release/tsplit.exe`). Automated tests and release builds cover all three platforms; interactive SSH compatibility still requires manual acceptance.
 
 Default splits: Alt+Right / Alt+Down on Windows and Linux; Ctrl+Right / Ctrl+Down on macOS. Right-click a pane or press Ctrl+B then m to open the three-item menu (Split Right, Split Down, Close Pane). Close with Alt+Shift+W on Windows/Linux or Ctrl+Shift+W on macOS; closing the last pane exits tsplit. Ctrl+B then h/j/k/l focuses panes, arrows resize. Configure in `~/.config/tsplit/config.toml` (Windows: `%APPDATA%/tsplit/config.toml`; `XDG_CONFIG_HOME` overrides either). Example:
 
@@ -27,3 +27,7 @@ CI builds and tests all three operating systems, including native PTY shell I/O 
 Run `ssh -t user@host tsplit` (or log in and run `tsplit`). Defaults follow the OS running tsplit, not the local SSH client. For a Mac client connecting to Linux, set the Ctrl bindings shown above on the remote host. Disable conflicting OS/terminal shortcuts (macOS Mission Control may capture Ctrl+Right/Down). The terminal must forward modified arrows and mouse reporting; the keyboard menu works without mouse forwarding. SSH disconnect ends this foreground tool; no persistence is provided.
 
 New splits inherit the focused shell's current working directory by default, including after cd. Set top-level `split_cwd = "startup"` to use the directory where tsplit was launched instead. Current mode falls back to that directory if process cwd lookup fails. Run tsplit on the remote host to inherit remote directories; it cannot inspect the remote cwd of a nested ssh process running inside a local pane.
+
+## Releases
+
+The release job reads the version from Cargo.toml and publishes a new prerelease only after all three platforms pass tests and release builds. Bump the package version for a new release. Existing release assets are never overwritten.
