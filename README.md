@@ -36,6 +36,12 @@ New splits inherit the focused shell's current working directory by default, inc
 
 Ordinary pushes to `tsplit` run tests and release-mode builds, but never publish a GitHub Release. To explicitly release, set the desired version in Cargo.toml, commit it, then push a matching `tsplit-v<version>` tag (for example `git tag tsplit-v0.1.6` followed by `git push origin tsplit-v0.1.6`). The tag-triggered CI must pass all three platforms before packaging and publishing. A manual workflow dispatch on `tsplit` with `publish: true` also explicitly requests publication, when GitHub exposes that workflow. The default manual run is test-only. Existing release assets are never overwritten.
 
+## Border rendering
+
+On Kitty, Ghostty and WezTerm (detected through TERM or TERM_PROGRAM), separators use cached, cell-aligned Kitty graphics for independent green/gray junction arms. No continuous refresh is introduced; border graphics are updated only when their layout, focus, visible cells or pixel geometry changes. Unknown terminals and ordinary tmux/screen sessions use standard Unicode box-drawing characters with neutral mixed junctions.
+
+Set `TSPLIT_PIXEL_BORDERS=0` to force text borders (for example, if an SSH gateway strips graphics), or `TSPLIT_PIXEL_BORDERS=1` to opt in when the SSH client supports Kitty graphics but its identity is not forwarded. Detection is environment-based, not an active protocol negotiation. Pixel separators use fixed RGB green and gray so all arms share the same color and stroke geometry; text fallback follows the terminal ANSI palette. Real terminal visual compatibility requires manual acceptance.
+
 ## Pane interaction
 
 Drag an internal border to resize; double-click it to reset that split to 50:50. Maximize/restore the focused pane with Alt+Shift+M (macOS: Ctrl+Shift+M); other panes keep running. Equalize Panes resets each BSP split to 50:50 (Alt+Shift+E or Ctrl+Shift+E). Mouse wheel scrolls three lines through the pane's existing Ghostty history. Drag left mouse button to select and copy on release. Local copy uses system clipboard helpers, remote SSH uses OSC 52 (terminal must allow it). Applications that request mouse tracking receive mouse events; hold Shift to select or scroll locally instead. Right click remains the tsplit menu. Pixel-accurate mouse reporting is not supported. Menus, scrollback and selection reuse the original Herdr BSP, Ghostty VT and selection algorithms, without the Herdr client/server layer. Interactive mouse/clipboard compatibility still needs manual verification.

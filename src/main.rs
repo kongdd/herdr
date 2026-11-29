@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 use ghostty_vt as ghostty;
+mod border_pixels;
 mod config;
 mod cwd;
 mod events;
@@ -85,6 +86,16 @@ const ARMS: [&str; 16] =
     [" ", "─", "─", "─", "│", "┘", "└", "┴", "│", "┐", "┌", "┬", "│", "┤", "├", "┼"];
 
 fn draw_borders(buf: &mut Buffer, splits: &[layout::SplitBorder], focused: Option<Rect>) {
+    draw_borders_with_pixels(buf, splits, focused, None, None);
+}
+
+fn draw_borders_with_pixels(
+    buf: &mut Buffer,
+    splits: &[layout::SplitBorder],
+    focused: Option<Rect>,
+    mut pixels: Option<&mut Vec<border_pixels::BorderCell>>,
+    overlay: Option<Rect>,
+) {
     let area = *buf.area();
     let width = area.width as usize;
     let mut lines = vec![false; width * area.height as usize];
@@ -114,8 +125,17 @@ fn draw_borders(buf: &mut Buffer, splits: &[layout::SplitBorder], focused: Optio
                 | u8::from(at(x, y + 1)) << 3;
             // A terminal glyph has only one foreground color. Keep mixed
             // junctions neutral rather than highlighting an unrelated arm.
-            let green = arms != 0
-                && focused.is_some_and(|p| arms & focused_arms(p, x, y) == arms);
+            let active = focused.map_or(0, |p| arms & focused_arms(p, x, y));
+            let green = arms != 0 && active == arms;
+            if arms != 0 && !overlay.is_some_and(|a| contains(a, x, y)) {
+                if let Some(cells) = pixels.as_mut() {
+                    cells.push(border_pixels::BorderCell { x, y, arms, active });
+                    if let Some(c) = buf.cell_mut((x, y)) {
+                        c.set_symbol(" ").set_fg(Color::Reset);
+                    }
+                    continue;
+                }
+            }
             if let Some(c) = buf.cell_mut((x, y)) {
                 c.set_symbol(ARMS[arms as usize]).set_fg(if green {
                     Color::Green
@@ -294,6 +314,7 @@ fn main() -> Result<()> {
     execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste, EnableMouseCapture)?;
     let mut ui = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut graphics = GraphicsGuard(graphics::Graphics::default());
+    let mut pixel_borders = border_pixels::enabled().then(border_pixels::PixelBorders::default);
     let (wake_tx, wake_rx) = std::sync::mpsc::sync_channel(1);
     let input = events::Input::start(wake_tx.clone());
     let (mut layout, paths) = restored.unwrap_or_else(|| {
@@ -380,6 +401,8 @@ fn main() -> Result<()> {
         if dirty {
             let mut err = None;
             let mut hidden_cursor = None;
+            let mut border_cells = Vec::new();
+            let overlay = menu.as_ref().map(|m| m.rect(area));
             ui.draw(|f| {
                 for p in &rects {
                     if p.rect.width == 0 || p.rect.height == 0 {
@@ -410,10 +433,12 @@ fn main() -> Result<()> {
                 }
                 if !zoom {
                     let splits = layout.splits(area);
-                    draw_borders(
+                    draw_borders_with_pixels(
                         f.buffer_mut(),
                         &splits,
                         rects.iter().find(|p| p.is_focused).map(|p| p.rect),
+                        pixel_borders.is_some().then_some(&mut border_cells),
+                        overlay,
                     );
                 }
                 if let Some(m) = &menu {
@@ -467,6 +492,9 @@ fn main() -> Result<()> {
                 menu.as_ref().map(|m| m.rect(area)),
                 terminal::cell_size(),
             )?;
+            if let Some(borders) = pixel_borders.as_mut() {
+                borders.render(&mut io::stdout(), area, terminal::cell_size(), border_cells)?;
+            }
             if let Some((x, y)) = hidden_cursor {
                 execute!(io::stdout(), crossterm::cursor::MoveTo(x, y))?;
             }
@@ -971,4 +999,29 @@ fn straight_dividers_remain_green_on_both_sides() {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn pixel_border_cells_exclude_menu_and_preserve_independent_arms() {
+    let area = Rect::new(0, 0, 12, 8);
+    let (mut l, left) = TileLayout::new();
+    l.split_focused(Direction::Horizontal);
+    l.split_focused(Direction::Vertical);
+    l.focus_pane(left);
+    l.split_focused(Direction::Vertical);
+    let focus = l.panes(area).into_iter().find(|p| p.is_focused).map(|p| p.rect);
+    let mut buf = Buffer::empty(area);
+    let mut pixels = Vec::new();
+    draw_borders_with_pixels(&mut buf, &l.splits(area), focus, Some(&mut pixels), None);
+    let center = pixels.iter().find(|c| (c.x, c.y) == (6, 4)).unwrap();
+    assert_eq!(center.arms, 15);
+    assert_eq!(center.active, 9); // left and down, not up or right
+    assert_eq!(buf[(6, 4)].symbol(), " ");
+    pixels.clear();
+    draw_borders_with_pixels(
+        &mut buf, &l.splits(area), focus, Some(&mut pixels), Some(Rect::new(5, 3, 3, 3)),
+    );
+    assert!(!pixels.iter().any(|c| contains(Rect::new(5, 3, 3, 3), c.x, c.y)));
+    assert_eq!(buf[(6, 4)].symbol(), "┼");
 }

@@ -54,6 +54,9 @@ struct Visible {
 /// Stateful Kitty graphics renderer. Each call describes the complete frame.
 #[derive(Default, Clone)]
 pub struct Graphics {
+    // UI overlays are anchored to exact cell spans, even over SSH when
+    // the physical pixel dimensions reported by the PTY are unavailable.
+    cell_aligned: bool,
     images: HashMap<Source, Image>,
     placements: HashMap<Placement, Visible>,
     // IDs possibly sent before an output error must be deleted on retry.
@@ -61,6 +64,10 @@ pub struct Graphics {
 }
 
 impl Graphics {
+    pub fn cell_aligned() -> Self {
+        Self { cell_aligned: true, ..Self::default() }
+    }
+
     fn id(&mut self) -> u32 {
         static NEXT_ID: OnceLock<AtomicU32> = OnceLock::new();
         let next = NEXT_ID.get_or_init(|| {
@@ -113,9 +120,12 @@ impl Graphics {
 
         for (area, images) in panes {
             for placement in images {
-                let Some(display) = clip(area, &placement, cell_size) else {
+                let Some(mut display) = clip(area, &placement, cell_size) else {
                     continue;
                 };
+                if self.cell_aligned {
+                    display.natural_size = false;
+                }
                 let bounds =
                     Rect::new(display.x, display.y, display.cols as u16, display.rows as u16);
                 if overlay.is_some_and(|overlay| overlay.intersects(bounds)) {
