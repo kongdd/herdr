@@ -32,3 +32,39 @@ jobs:
             target/release/tsplit
             target/release/tsplit.exe
           if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tsplit-*
+          path: dist
+      - name: Package tested executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p packages
+          for platform in Linux-X64 macOS-ARM64; do
+            chmod +x "dist/tsplit-$platform/tsplit"
+            tar -czf "packages/tsplit-$platform.tar.gz" -C "dist/tsplit-$platform" tsplit
+          done
+          (cd dist/tsplit-Windows-X64 && zip -q ../../packages/tsplit-Windows-X64.zip tsplit.exe)
+          (cd packages && sha256sum tsplit-* > SHA256SUMS)
+      - name: Publish tested prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TESTED_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=tsplit-v0.1.0
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace tested assets automatically."
+            exit 1
+          fi
+          gh release create "$tag" packages/* --target "$TESTED_SHA" --title "tsplit v0.1.0" --prerelease --notes "First split-only preview. Linux x86_64, macOS ARM64 and Windows x86_64 passed CI build and automated tests. Real SSH and interactive terminal compatibility are not yet fully verified."
