@@ -16,6 +16,18 @@ struct Restore;
 impl Drop for Restore{fn drop(&mut self){let _=execute!(io::stdout(),DisableMouseCapture,DisableBracketedPaste,LeaveAlternateScreen,crossterm::cursor::Show);let _=disable_raw_mode();}}
 fn inner(a:Rect)->Rect{Rect::new(a.x.saturating_add(1),a.y.saturating_add(1),a.width.saturating_sub(2),a.height.saturating_sub(2))}
 fn contains(a:Rect,x:u16,y:u16)->bool{x>=a.x&&y>=a.y&&x<a.right()&&y<a.bottom()}
+fn menu_line(label:&str,shortcut:&str)->String{
+ format!("{label:<14}{shortcut}")
+}
+#[cfg(test)]
+#[test]
+fn menu_shortcuts_share_start_column(){
+ for (label,shortcut) in [("Split Right","Alt+Right"),("Split Down","Ctrl+Down"),("Close Pane","Alt+Shift+W"),("Quit tsplit","Prefix+Q")]{
+ let line=menu_line(label,shortcut);
+ assert_eq!(line.find(shortcut),Some(14));
+ assert_eq!(line[..14].trim_end(),label);
+ }
+}
 struct Menu{x:u16,y:u16,selected:usize}
 impl Menu{
  fn rect(&self,a:Rect)->Rect{let w=34.min(a.width);let h=6.min(a.height);Rect::new(self.x.min(a.right().saturating_sub(w)),self.y.min(a.bottom().saturating_sub(h)),w,h)}
@@ -99,7 +111,7 @@ fn main()->Result<()>{
  let b=inner(a);for (i,(label,action)) in [("Split Right",Action::Right),("Split Down",Action::Down),("Close Pane",Action::Close),("Quit tsplit",Action::Quit)].into_iter().enumerate(){
  if i>=b.height as usize{break}
  let style=if m.selected==i{Style::default().fg(Color::Black).bg(Color::White)}else{Style::default()};
- f.render_widget(Paragraph::new(format!("{label}  {}",keys.label(action))).style(style),Rect::new(b.x,b.y+i as u16,b.width,1));
+ f.render_widget(Paragraph::new(menu_line(label,&keys.label(action))).style(style),Rect::new(b.x,b.y+i as u16,b.width,1));
  }}
  if confirm_quit{
  let a=quit_rect(area);f.render_widget(Clear,a);f.render_widget(Block::default().title(" Quit tsplit ").borders(Borders::ALL),a);
