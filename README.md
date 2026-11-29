@@ -4,15 +4,20 @@ Minimal foreground terminal splitter derived from Herdr 0.9.5 (Apache-2.0). No d
 
 Requires Rust (see rust-toolchain.toml) and Zig 0.16.0. Run `cargo build --release` and `target/release/tsplit` (Windows: `target/release/tsplit.exe`). This initial extraction is not yet build- or runtime-verified.
 
-Default prefix Ctrl+B: v right, - down, h/j/k/l focus, x close, arrows resize. Configure in `~/.config/tsplit/config.toml` (Windows: `%APPDATA%/tsplit/config.toml`; `XDG_CONFIG_HOME` overrides either). Example:
+Default splits: Alt+Right / Alt+Down on Windows and Linux; Ctrl+Right / Ctrl+Down on macOS. Right-click a pane or press Ctrl+B then m to open the two-item split menu. Ctrl+B then h/j/k/l focuses panes, x closes, arrows resize. Configure in `~/.config/tsplit/config.toml` (Windows: `%APPDATA%/tsplit/config.toml`; `XDG_CONFIG_HOME` overrides either). Example:
 
 ```toml
 [keys]
 prefix = "ctrl+b"
-split_right = "prefix+v"
-split_down = "ctrl+alt+down"
+split_right = "ctrl+right"
+split_down = "ctrl+down"
+split_menu = "prefix+m"
 ```
 
 Original BSP layout, Ghostty VT bindings and vendored libraries are retained; the foreground glue is new. See TSPLIT_PLAN.md for acceptance criteria.
 
 CI builds and tests all three operating systems, including native PTY shell I/O and resize. Windows uses the system default command interpreter (ComSpec).
+
+## SSH
+
+Run `ssh -t user@host tsplit` (or log in and run `tsplit`). Defaults follow the OS running tsplit, not the local SSH client. For a Mac client connecting to Linux, set the two Ctrl bindings shown above on the remote host. Disable conflicting OS/terminal shortcuts (macOS Mission Control may capture Ctrl+Right/Down). The terminal must forward modified arrows and mouse reporting; the keyboard menu works without mouse forwarding. SSH disconnect ends this foreground tool; no persistence is provided.
