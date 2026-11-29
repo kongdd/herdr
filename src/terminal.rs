@@ -203,3 +203,19 @@ fn powershell_default_and_cwd(){
  assert!(std::time::Instant::now()<deadline,"PowerShell cwd not observed");
  thread::sleep(std::time::Duration::from_millis(50));}
 }
+
+#[cfg(test)]
+#[test]
+fn ghostty_scroll_and_selection_history(){
+ let mut term=Terminal::new(40,5,100).unwrap();
+ for i in 0..20{term.write(format!("line {i:02}\r\n").as_bytes());}
+ let bottom=term.scrollbar().unwrap();
+ assert!(bottom.total>bottom.len);
+ term.scroll_viewport_delta(-3);
+ let top=term.scrollbar().unwrap();
+ assert!(top.offset<bottom.offset);
+ let text=term.read_text_screen((0,0),(6,0),false).unwrap();
+ assert!(text.contains("line 00"));
+ term.scroll_viewport_bottom();
+ assert_eq!(term.scrollbar().unwrap().offset,bottom.offset);
+}

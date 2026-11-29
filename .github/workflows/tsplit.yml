@@ -56,10 +56,17 @@ jobs:
           mkdir -p packages
           for platform in Linux-X64 macOS-ARM64; do
             chmod +x "dist/tsplit-$platform/tsplit"
-            tar -czf "packages/tsplit-$platform.tar.gz" -C "dist/tsplit-$platform" tsplit
+            cp LICENSE "dist/tsplit-$platform/LICENSE"
+            tar -czf "packages/tsplit-$platform.tar.gz" -C "dist/tsplit-$platform" tsplit LICENSE
           done
-          (cd dist/tsplit-Windows-X64 && zip -q ../../packages/tsplit-Windows-X64.zip tsplit.exe)
+          cp LICENSE dist/tsplit-Windows-X64/LICENSE
+          (cd dist/tsplit-Windows-X64 && zip -q ../../packages/tsplit-Windows-X64.zip tsplit.exe LICENSE)
           (cd packages && sha256sum tsplit-* > SHA256SUMS)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tsplit-release-packages
+          path: packages/*
+          if-no-files-found: error
       - name: Publish tested prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -99,9 +106,9 @@ jobs:
         run: |
           set -euo pipefail
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
-          if [[ "$version" != "0.1.3" ]]; then exit 0; fi
+          if [[ "$version" != "0.1.3" && "$version" != "0.1.4" ]]; then exit 0; fi
           # Verify that the replacement is actually published with every expected asset.
-          gh release view tsplit-v0.1.3 --json isDraft,assets | jq -e '
+          gh release view "tsplit-v$version" --json isDraft,assets | jq -e '
             (.isDraft == false) and
             (([.assets[].name] | sort) == (["SHA256SUMS","tsplit-Linux-X64.tar.gz","tsplit-macOS-ARM64.tar.gz","tsplit-Windows-X64.zip"] | sort))
           ' >/dev/null
@@ -124,4 +131,4 @@ jobs:
           if gh api "repos/$GH_REPO/git/ref/tags/tsplit-v0.1.2" >/dev/null 2>&1; then
             gh api -X DELETE "repos/$GH_REPO/git/refs/tags/tsplit-v0.1.2"
           fi
-          echo "v0.1.2 retired; v0.1.3 replacement verified."
+          echo "v0.1.2 retired; v$version replacement verified."

@@ -18,6 +18,21 @@ struct Restore;
 impl Drop for Restore{fn drop(&mut self){let _=execute!(io::stdout(),DisableMouseCapture,DisableBracketedPaste,LeaveAlternateScreen,crossterm::cursor::Show);let _=disable_raw_mode();}}
 fn inner(a:Rect)->Rect{Rect::new(a.x.saturating_add(1),a.y.saturating_add(1),a.width.saturating_sub(2),a.height.saturating_sub(2))}
 fn contains(a:Rect,x:u16,y:u16)->bool{x>=a.x&&y>=a.y&&x<a.right()&&y<a.bottom()}
+fn visible_panes(layout:&TileLayout,area:Rect,zoom:bool)->Vec<layout::PaneInfo>{
+ let mut rects=layout.panes(area);
+ if zoom{rects.retain(|p|p.id==layout.focused());if let Some(p)=rects.first_mut(){p.rect=area;p.inner_rect=inner(area);}}
+ rects
+}
+#[cfg(test)]
+#[test]
+fn zoom_preserves_layout(){
+ let(mut l,_)=TileLayout::new();l.split_focused(Direction::Horizontal);l.split_focused(Direction::Vertical);
+ let area=Rect::new(0,0,100,40);
+ let old:Vec<_>=l.panes(area).into_iter().map(|p|(p.id,p.rect)).collect();
+ let z=visible_panes(&l,area,true);
+ assert_eq!(z.len(),1);assert_eq!(z[0].rect,area);assert_eq!(z[0].id,l.focused());
+ assert_eq!(visible_panes(&l,area,false).into_iter().map(|p|(p.id,p.rect)).collect::<Vec<_>>(),old);
+}
 fn menu_line(label:&str,shortcut:&str)->String{
  format!("{label:<17}{shortcut}")
 }
@@ -102,7 +117,7 @@ fn main()->Result<()>{
  let s=ui.size()?;let area=Rect::new(0,0,s.width,s.height);
  let dead:Vec<_>=panes.iter_mut().filter_map(|(id,p)|p.pump().then_some(*id)).collect();
  for id in dead{if panes.len()==1{return Ok(())}layout.close_pane(id);panes.remove(&id);menu=None;zoom=false;selection=None;border_drag=None;app_mouse=None;}
- let mut rects=layout.panes(area);if zoom{rects.retain(|p|p.id==layout.focused());if let Some(p)=rects.first_mut(){p.rect=area;p.inner_rect=inner(area);}}for p in &rects{panes.get_mut(&p.id).unwrap().resize(inner(p.rect))?;}
+ let rects=visible_panes(&layout,area,zoom);for p in &rects{panes.get_mut(&p.id).unwrap().resize(inner(p.rect))?;}
  let mut err=None;
  ui.draw(|f|{
  for p in &rects{if p.rect.width==0||p.rect.height==0{continue}
@@ -161,7 +176,7 @@ fn main()->Result<()>{
  if let Some(p)=hit{layout.focus_pane(p.id);menu=Some(Menu{x:e.column,y:e.row,selected:0});prefix=false;selection=None;border_drag=None;app_mouse=None;}
  }
  MouseEventKind::Down(MouseButton::Left)=>{
- selection=None;app_mouse=None;
+ selection=None;app_mouse=None;border_drag=None;
  if !zoom{if let Some(d)=interaction::BorderDrag::start(&layout,area,e.column,e.row){
  let now=std::time::Instant::now();
  if last_border.as_ref().is_some_and(|(path,at)|path.as_slice()==d.path()&&now.duration_since(*at)<Duration::from_millis(350)){d.reset(&mut layout,area);last_border=None;}
@@ -183,7 +198,7 @@ fn main()->Result<()>{
  MouseEventKind::Up(MouseButton::Left)=>{
  if let Some(d)=border_drag.take(){d.update(&mut layout,area,e.column,e.row);}
  else if let Some(id)=app_mouse.take(){if let Some(p)=rects.iter().find(|p|p.id==id){panes[&id].mouse(e,inner(p.rect))?;}}
- else if let Some(s)=selection.as_mut(){if s.finish(){let ((r1,c1),(r2,c2))=s.ordered_cells();if let Some(p)=panes.get(&s.pane_id){if let Ok(text)=p.terminal.read_text_screen((c1,r1),(c2,r2),false){selection::copy_text(&text);}}}else{selection=None;}}
+ else if let Some(s)=selection.as_mut(){if let Some(p)=rects.iter().find(|p|p.id==s.pane_id){s.drag(e.column,e.row,inner(p.rect),panes[&p.id].scroll_metrics());}if s.finish(){let ((r1,c1),(r2,c2))=s.ordered_cells();if let Some(p)=panes.get(&s.pane_id){if let Ok(text)=p.terminal.read_text_screen((c1,r1),(c2,r2),false){selection::copy_text(&text);}}}else{selection=None;}}
  }
  MouseEventKind::ScrollUp|MouseEventKind::ScrollDown=>{
  if let Some(p)=content{let pane=panes.get_mut(&p.id).unwrap();
@@ -195,7 +210,7 @@ fn main()->Result<()>{
  }
  }
  Event::Key(k) if k.kind!=KeyEventKind::Release=>{
- let focused=layout.focused();if !prefix&&keys.is_prefix(k){prefix=true;continue}
+ border_drag=None;last_border=None;app_mouse=None;let focused=layout.focused();if !prefix&&keys.is_prefix(k){prefix=true;continue}
  let action=keys.action(prefix,k);let was_prefix=std::mem::take(&mut prefix);
  if let Some(a)=action{match a{
  Action::Right|Action::Down=>{zoom=false;selection=None;split(&mut layout,&mut panes,area,if a==Action::Right{Direction::Horizontal}else{Direction::Vertical},keys.split_cwd,&startup,keys.shell.as_deref())?;},

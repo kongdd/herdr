@@ -355,6 +355,13 @@ impl TileLayout {
     /// Reconstruct a layout from a saved tree.
     /// Reconstruct a layout from a saved tree.
     pub fn from_saved(root: Node, focus: PaneId) -> Self {
+        // Restored/test layouts may contain IDs not allocated by this process.
+        // Reserve their range before any subsequent split allocates an ID.
+        let mut ids = Vec::new();
+        collect_ids(&root, &mut ids);
+        if let Some(max_id) = ids.iter().map(|id| id.raw()).max() {
+            NEXT_PANE_ID.fetch_max(max_id.checked_add(1).expect("pane ID exhausted"), std::sync::atomic::Ordering::Relaxed);
+        }
         Self {
             root,
             focus,
