@@ -8,6 +8,12 @@ description = "Minimal foreground terminal splitter"
 [workspace]
 members = ["crates/ghostty-vt"]
 
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
+
 [dependencies]
 ghostty-vt = { path = "crates/ghostty-vt" }
 portable-pty = "=0.9.0"
