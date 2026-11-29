@@ -2,7 +2,7 @@ use crossterm::event::{KeyCode,KeyModifiers,KeyEvent};
 use serde::Deserialize;
 use std::{collections::HashMap,path::PathBuf};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Action { Right,Down,Menu,Close,FocusLeft,FocusRight,FocusUp,FocusDown,ResizeLeft,ResizeRight,ResizeUp,ResizeDown }
+pub enum Action { Right,Down,Menu,Close,Quit,FocusLeft,FocusRight,FocusUp,FocusDown,ResizeLeft,ResizeRight,ResizeUp,ResizeDown }
 type Chord=(KeyCode,KeyModifiers);
 #[derive(Clone,Copy,Debug,Default,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="snake_case")]
@@ -29,7 +29,7 @@ impl Keys{
  fn parse(mut o:HashMap<String,String>)->Result<Self,String>{
  let prefix=chord(&o.remove("prefix").unwrap_or("ctrl+b".into()))?;
  let mut bindings=HashMap::new();
- for (name,default,a) in [("split_right",if cfg!(target_os="macos"){"ctrl+right"}else{"alt+right"},Action::Right),("split_down",if cfg!(target_os="macos"){"ctrl+down"}else{"alt+down"},Action::Down),("split_menu","prefix+m",Action::Menu),("close_pane",if cfg!(target_os="macos"){"ctrl+shift+w"}else{"alt+shift+w"},Action::Close),("focus_left","prefix+h",Action::FocusLeft),("focus_right","prefix+l",Action::FocusRight),("focus_up","prefix+k",Action::FocusUp),("focus_down","prefix+j",Action::FocusDown),("resize_left","prefix+left",Action::ResizeLeft),("resize_right","prefix+right",Action::ResizeRight),("resize_up","prefix+up",Action::ResizeUp),("resize_down","prefix+down",Action::ResizeDown)] {
+ for (name,default,a) in [("split_right",if cfg!(target_os="macos"){"ctrl+right"}else{"alt+right"},Action::Right),("split_down",if cfg!(target_os="macos"){"ctrl+down"}else{"alt+down"},Action::Down),("split_menu","prefix+m",Action::Menu),("close_pane",if cfg!(target_os="macos"){"ctrl+shift+w"}else{"alt+shift+w"},Action::Close),("quit",if cfg!(target_os="macos"){"ctrl+shift+q"}else{"alt+shift+q"},Action::Quit),("focus_left","prefix+h",Action::FocusLeft),("focus_right","prefix+l",Action::FocusRight),("focus_up","prefix+k",Action::FocusUp),("focus_down","prefix+j",Action::FocusDown),("resize_left","prefix+left",Action::ResizeLeft),("resize_right","prefix+right",Action::ResizeRight),("resize_up","prefix+up",Action::ResizeUp),("resize_down","prefix+down",Action::ResizeDown)] {
  let s=o.remove(name).unwrap_or(default.into());if s.is_empty(){continue} let (p,s)=match s.strip_prefix("prefix+"){Some(s)=>(true,s),None=>(false,s.as_str())};let c=chord(s)?;
  if (!p&&c==prefix)||bindings.insert((p,c),a).is_some(){return Err(format!("conflicting binding: {name}"))}
  }if !o.is_empty(){return Err(format!("unknown key settings: {:?}",o.keys()))} Ok(Self{prefix,bindings,split_cwd:SplitCwd::Current,shell:None})
@@ -54,5 +54,18 @@ mod cwd_tests {
  assert_eq!(toml::from_str::<File>("").unwrap().split_cwd,SplitCwd::Current);
  assert_eq!(toml::from_str::<File>("split_cwd = \"startup\"").unwrap().split_cwd,SplitCwd::Startup);
  assert!(toml::from_str::<File>("split_cwd = \"invalid\"").is_err());
+ }
+}
+
+#[cfg(test)]
+mod quit_tests {
+ use super::*;
+ #[test]fn quit_default_and_custom(){
+ let k=Keys::parse(HashMap::new()).unwrap();
+ let mods=KeyModifiers::SHIFT|if cfg!(target_os="macos"){KeyModifiers::CONTROL}else{KeyModifiers::ALT};
+ for ch in ['q','Q']{assert_eq!(k.action(false,KeyEvent::new(KeyCode::Char(ch),mods)),Some(Action::Quit));}
+ assert_eq!(k.action(false,KeyEvent::new(KeyCode::Char('q'),KeyModifiers::CONTROL)),None);
+ let k=Keys::parse(HashMap::from([("quit".into(),"prefix+q".into())])).unwrap();
+ assert_eq!(k.action(true,KeyEvent::new(KeyCode::Char('q'),KeyModifiers::NONE)),Some(Action::Quit));
  }
 }
