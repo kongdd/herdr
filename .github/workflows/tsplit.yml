@@ -2,7 +2,14 @@ name: tsplit CI
 on:
   push:
     branches: [tsplit]
+    tags: ['tsplit-v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a new tsplit prerelease after all tests pass'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -55,6 +62,7 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: startsWith(github.ref, 'refs/tags/tsplit-v') || (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/tsplit')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -93,68 +101,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TESTED_SHA: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
         shell: bash
         run: |
           set -euo pipefail
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
           tag="tsplit-v$version"
-          head="$(gh api "repos/$GH_REPO/branches/tsplit" --jq .commit.sha)"
-          if [[ "$head" != "$TESTED_SHA" ]]; then
-            echo "::notice::Superseded commit; retaining CI artifacts without publishing."
-            exit 0
+          if [[ "$TRIGGER_REF" == refs/tags/* && "$TRIGGER_REF" != "refs/tags/$tag" ]]; then
+            echo "::error::Tag must match Cargo.toml version ($tag)."
+            exit 1
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "::notice::Release $tag already exists; bump Cargo.toml version to publish a new release. Existing assets retained."
+            echo "::notice::Release $tag already exists; existing assets retained."
+            exit 0
+          fi
+          if [[ "$TRIGGER_REF" == "refs/tags/$tag" ]]; then
+            # The user explicitly pushed this tag; publish its tested commit.
+            gh release create "$tag" packages/* --verify-tag --target "$TESTED_SHA" --title "tsplit v$version" --prerelease --notes "Tested commit: $TESTED_SHA. Linux x86_64, macOS ARM64 and Windows x86_64 passed CI build and automated tests. Real SSH and interactive terminal compatibility are not yet fully verified."
             exit 0
           fi
           if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
-            echo "::error::Tag $tag already exists without a release; inspect it before publishing."
+            echo "::error::Tag $tag already exists; use the tag-triggered release run."
             exit 1
           fi
           gh release create "$tag" packages/* --target "$TESTED_SHA" --title "tsplit v$version" --prerelease --notes "Tested commit: $TESTED_SHA. Linux x86_64, macOS ARM64 and Windows x86_64 passed CI build and automated tests. Real SSH and interactive terminal compatibility are not yet fully verified."
-
-  retire-v012:
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: write
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
-          persist-credentials: false
-      - name: Retire superseded v0.1.2 after v0.1.3 is published
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
-          if [[ "$version" != "0.1.3" && "$version" != "0.1.4" ]]; then exit 0; fi
-          # Verify that the replacement is actually published with every expected asset.
-          gh release view "tsplit-v$version" --json isDraft,assets | jq -e '
-            (.isDraft == false) and
-            (([.assets[].name] | sort) == (["SHA256SUMS","tsplit-Linux-X64.tar.gz","tsplit-macOS-ARM64.tar.gz","tsplit-Windows-X64.zip"] | sort))
-          ' >/dev/null
-          # The superseded version had a queued build; stop it so it cannot
-          # recreate the old release after retirement.
-          old_run=46220088642
-          status="$(gh api "repos/$GH_REPO/actions/runs/$old_run" --jq .status)"
-          if [[ "$status" != completed ]]; then
-            gh run cancel "$old_run" || true
-            for i in {1..30}; do
-              status="$(gh api "repos/$GH_REPO/actions/runs/$old_run" --jq .status)"
-              [[ "$status" == completed ]] && break
-              sleep 5
-            done
-            [[ "$status" == completed ]]
-          fi
-          if gh release view tsplit-v0.1.2 >/dev/null 2>&1; then
-            gh release delete tsplit-v0.1.2 --yes
-          fi
-          if gh api "repos/$GH_REPO/git/ref/tags/tsplit-v0.1.2" >/dev/null 2>&1; then
-            gh api -X DELETE "repos/$GH_REPO/git/refs/tags/tsplit-v0.1.2"
-          fi
-          echo "v0.1.2 retired; v$version replacement verified."

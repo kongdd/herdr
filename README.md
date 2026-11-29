@@ -34,7 +34,7 @@ New splits inherit the focused shell's current working directory by default, inc
 
 ## Releases
 
-The release job reads the version from Cargo.toml and publishes a new prerelease only after all three platforms pass tests and release builds. Bump the package version for a new release. Existing release assets are never overwritten.
+Ordinary pushes to `tsplit` run tests and release-mode builds, but never publish a GitHub Release. To explicitly release, set the desired version in Cargo.toml, commit it, then push a matching `tsplit-v<version>` tag (for example `git tag tsplit-v0.1.6` followed by `git push origin tsplit-v0.1.6`). The tag-triggered CI must pass all three platforms before packaging and publishing. A manual workflow dispatch on `tsplit` with `publish: true` also explicitly requests publication, when GitHub exposes that workflow. The default manual run is test-only. Existing release assets are never overwritten.
 
 ## Pane interaction
 
@@ -50,4 +50,4 @@ PTY output and terminal input wake the main loop via a bounded coalesced channel
 
 Legacy SSH-safe default aliases (after Ctrl+B): v split right, s split down, w close, q quit, z maximize/restore, e equalize. Explicit custom bindings take precedence. Linux CI also runs the compiled foreground program in a controlling PTY to check directory restoration, idle CPU/output and background process cleanup.
 
-On Unix, SIGHUP/SIGTERM/SIGINT request a graceful layout checkpoint and pane cleanup. On Windows, closing the process closes owned Job Objects. CI cancels superseded branch runs and only publishes the current tested head. Legacy SSH clients can use the prefix shortcuts without keyboard protocol negotiation.
+On Unix, SIGHUP/SIGTERM/SIGINT request a graceful layout checkpoint and pane cleanup. On Windows, closing the process closes owned Job Objects. CI cancels superseded runs on the same ref; only explicit release requests publish the tested commit. Legacy SSH clients can use the prefix shortcuts without keyboard protocol negotiation.
