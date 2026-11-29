@@ -1,4 +1,5 @@
 //! Process working-directory lookup extracted from Herdr (Apache-2.0).
+#[cfg(not(windows))]
 use std::path::PathBuf;
 #[cfg(target_os="linux")]
 pub fn process_cwd(pid: u32) -> Option<PathBuf> {
@@ -237,3 +238,162 @@ pub fn process_cwd(pid: u32) -> Option<PathBuf> {
     process_cwd_from_handle(process.0)
 }
 }
+
+#[cfg(windows)]
+mod report {
+use std::path::{Path,PathBuf};
+fn is_ignored_string_intro(byte:u8)->bool{matches!(byte,b'P'|b'_'|b'^'|b'X')}
+#[derive(Debug, Default)]
+struct OscStreamCollector {
+    state: OscStreamState,
+    body: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum OscStreamState {
+    #[default]
+    Ground,
+    Escape,
+    Body,
+    BodyEscape,
+    IgnoringString,
+    IgnoringStringEscape,
+    Discarding,
+    DiscardingEscape,
+}
+
+impl OscStreamCollector {
+    const MAX_BODY_BYTES: usize = 4096;
+
+    fn observe(&mut self, bytes: &[u8], mut receive: impl FnMut(&[u8])) {
+        let mut cursor = 0;
+        while cursor < bytes.len() {
+            if matches!(
+                self.state,
+                OscStreamState::Ground | OscStreamState::IgnoringString
+            ) {
+                let Some(offset) = bytes[cursor..].iter().position(|&byte| byte == 0x1b) else {
+                    break;
+                };
+                cursor += offset;
+            }
+            let byte = bytes[cursor];
+            cursor += 1;
+            match self.state {
+                OscStreamState::Ground => {
+                    if byte == 0x1b {
+                        self.state = OscStreamState::Escape;
+                    }
+                }
+                OscStreamState::Escape => match byte {
+                    b']' => {
+                        self.body.clear();
+                        self.state = OscStreamState::Body;
+                    }
+                    0x1b => self.state = OscStreamState::Escape,
+                    byte if is_ignored_string_intro(byte) => {
+                        self.state = OscStreamState::IgnoringString;
+                    }
+                    _ => self.state = OscStreamState::Ground,
+                },
+                OscStreamState::Body => match byte {
+                    0x07 => self.finish(&mut receive),
+                    0x1b => self.state = OscStreamState::BodyEscape,
+                    _ => self.push(byte),
+                },
+                OscStreamState::BodyEscape => match byte {
+                    b'\\' => self.finish(&mut receive),
+                    0x07 => {
+                        self.push(0x1b);
+                        if matches!(self.state, OscStreamState::Body) {
+                            self.finish(&mut receive);
+                        } else {
+                            self.state = OscStreamState::Ground;
+                        }
+                    }
+                    0x1b => {
+                        self.push(0x1b);
+                        self.state = match self.state {
+                            OscStreamState::Body => OscStreamState::BodyEscape,
+                            OscStreamState::Discarding => OscStreamState::DiscardingEscape,
+                            state => state,
+                        };
+                    }
+                    _ => {
+                        self.push(0x1b);
+                        if matches!(self.state, OscStreamState::Body) {
+                            self.push(byte);
+                        }
+                    }
+                },
+                OscStreamState::IgnoringString => {
+                    if byte == 0x1b {
+                        self.state = OscStreamState::IgnoringStringEscape;
+                    }
+                }
+                OscStreamState::IgnoringStringEscape => {
+                    if byte == b'\\' {
+                        self.state = OscStreamState::Ground;
+                    } else if byte != 0x1b {
+                        self.state = OscStreamState::IgnoringString;
+                    }
+                }
+                OscStreamState::Discarding => {
+                    if byte == 0x07 {
+                        self.state = OscStreamState::Ground;
+                    } else if byte == 0x1b {
+                        self.state = OscStreamState::DiscardingEscape;
+                    }
+                }
+                OscStreamState::DiscardingEscape => {
+                    if byte == b'\\' {
+                        self.state = OscStreamState::Ground;
+                    } else if byte != 0x1b {
+                        self.state = OscStreamState::Discarding;
+                    }
+                }
+            }
+        }
+    }
+
+    fn push(&mut self, byte: u8) {
+        self.body.push(byte);
+        if self.body.len() > Self::MAX_BODY_BYTES {
+            self.body.clear();
+            self.state = OscStreamState::Discarding;
+        } else {
+            self.state = OscStreamState::Body;
+        }
+    }
+
+    fn finish(&mut self, receive: &mut impl FnMut(&[u8])) {
+        receive(&self.body);
+        self.body.clear();
+        self.state = OscStreamState::Ground;
+    }
+}
+#[derive(Default)]
+pub struct CwdReport{collector:OscStreamCollector,latest:Option<PathBuf>}
+impl CwdReport{
+ pub fn observe(&mut self,bytes:&[u8]){
+ let latest=&mut self.latest;
+ self.collector.observe(bytes,|body|{
+ if let Some(value)=body.strip_prefix(b"9;9;"){
+ if let Ok(s)=std::str::from_utf8(value){let p=PathBuf::from(s.trim_matches('"'));if p.is_absolute()&&p.is_dir(){*latest=Some(p)}}
+ }
+ });
+ }
+ pub fn latest(&self)->Option<&Path>{self.latest.as_deref()}
+}
+#[cfg(test)]
+#[test]
+fn fragmented_cwd_report(){
+ let path=std::env::current_dir().unwrap();
+ let bytes=format!("\x1b]9;9;{}\x1b\\",path.display());
+ let mut report=CwdReport::default();
+ for b in bytes.as_bytes(){report.observe(&[*b]);}
+ assert_eq!(report.latest(),Some(path.as_path()));
+}
+}
+#[cfg(windows)]
+pub use report::CwdReport;
