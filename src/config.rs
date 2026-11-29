@@ -36,7 +36,17 @@ impl Keys{
  }if !o.is_empty(){return Err(format!("unknown key settings: {:?}",o.keys()))} Ok(Self{prefix,bindings,split_cwd:SplitCwd::Current,shell:None,remember_layout:true})
  }
  pub fn is_prefix(&self,k:KeyEvent)->bool{event(k)==self.prefix}
- pub fn action(&self,p:bool,k:KeyEvent)->Option<Action>{self.bindings.get(&(p,event(k))).copied()}
+ pub fn action(&self,p:bool,k:KeyEvent)->Option<Action>{
+ let key=event(k);
+ if let Some(a)=self.bindings.get(&(p,key)){return Some(*a)}
+ // Legacy SSH terminals may not distinguish Ctrl+Shift or modified arrows.
+ // Explicit user mappings take priority; disabled actions stay disabled.
+ if p&&key.1==KeyModifiers::NONE{
+ let a=match key.0{KeyCode::Char('v')=>Action::Right,KeyCode::Char('s')=>Action::Down,KeyCode::Char('w')=>Action::Close,KeyCode::Char('q')=>Action::Quit,KeyCode::Char('z')=>Action::Zoom,KeyCode::Char('e')=>Action::Equalize,_=>return None};
+ if self.bindings.values().any(|v|*v==a){return Some(a)}
+ }
+ None
+ }
  pub fn label(&self,a:Action)->String{self.bindings.iter().find_map(|((p,(code,mods)),v)|if *v==a{Some(format!("{}{}{}{}{}",if *p{"Prefix+"}else{""},if mods.contains(KeyModifiers::CONTROL){"Ctrl+"}else{""},if mods.contains(KeyModifiers::ALT){"Alt+"}else{""},if mods.contains(KeyModifiers::SHIFT){"Shift+"}else{""},match code{KeyCode::Char(c)=>c.to_ascii_uppercase().to_string(),_=>format!("{code:?}")}))}else{None}).unwrap_or_default()}
 }
 #[cfg(test)] mod tests{use super::*;#[test]fn defaults(){let k=Keys::parse(HashMap::new()).unwrap();assert_eq!(k.action(false,KeyEvent::new(KeyCode::Right,if cfg!(target_os="macos"){KeyModifiers::CONTROL}else{KeyModifiers::ALT})),Some(Action::Right));}#[test]fn close_default(){let k=Keys::parse(HashMap::new()).unwrap();let mods=KeyModifiers::SHIFT|if cfg!(target_os="macos"){KeyModifiers::CONTROL}else{KeyModifiers::ALT};for ch in ['w','W']{assert_eq!(k.action(false,KeyEvent::new(KeyCode::Char(ch),mods)),Some(Action::Close));}assert_eq!(k.action(false,KeyEvent::new(KeyCode::Char('w'),KeyModifiers::CONTROL)),None);}#[test]fn duplicate(){assert!(Keys::parse(HashMap::from([("split_right".into(),"prefix+m".into())])).is_err());}}
@@ -69,4 +79,15 @@ mod quit_tests {
  let k=Keys::parse(HashMap::from([("quit".into(),"prefix+q".into())])).unwrap();
  assert_eq!(k.action(true,KeyEvent::new(KeyCode::Char('q'),KeyModifiers::NONE)),Some(Action::Quit));
  }
+}
+
+#[cfg(test)]
+#[test]
+fn ssh_prefix_fallbacks_and_custom_precedence(){
+ let keys=Keys::parse(HashMap::new()).unwrap();
+ for (key,action) in [('v',Action::Right),('s',Action::Down),('w',Action::Close),('q',Action::Quit),('z',Action::Zoom),('e',Action::Equalize)]{
+ assert_eq!(keys.action(true,KeyEvent::new(KeyCode::Char(key),KeyModifiers::NONE)),Some(action));
+ }
+ let custom=Keys::parse(HashMap::from([("quit".into(),"".into()),("split_right".into(),"prefix+q".into())])).unwrap();
+ assert_eq!(custom.action(true,KeyEvent::new(KeyCode::Char('q'),KeyModifiers::NONE)),Some(Action::Right));
 }

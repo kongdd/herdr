@@ -40,6 +40,9 @@ jobs:
         run: |
           cargo test -p tsplit application_smoke:: -- --ignored --test-threads=1 --nocapture
       - run: cargo build --release -p tsplit
+      - name: End-to-end PTY layout, idle CPU and child cleanup (Linux)
+        if: runner.os == 'Linux'
+        run: python3 tests/pty_acceptance.py target/release/tsplit
       - uses: actions/upload-artifact@v6
         with:
           name: tsplit-${{ runner.os }}-${{ runner.arch }}
