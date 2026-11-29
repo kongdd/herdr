@@ -241,44 +241,8 @@ impl Keys {
     }
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn defaults() {
-        let k = Keys::parse(HashMap::new()).unwrap();
-        assert_eq!(
-            k.action(
-                false,
-                KeyEvent::new(
-                    KeyCode::Right,
-                    if cfg!(target_os = "macos") {
-                        KeyModifiers::CONTROL
-                    } else {
-                        KeyModifiers::ALT
-                    }
-                )
-            ),
-            Some(Action::Right)
-        );
-    }
-    #[test]
-    fn close_default() {
-        let k = Keys::parse(HashMap::new()).unwrap();
-        let mods = KeyModifiers::SHIFT
-            | if cfg!(target_os = "macos") { KeyModifiers::CONTROL } else { KeyModifiers::ALT };
-        for ch in ['w', 'W'] {
-            assert_eq!(
-                k.action(false, KeyEvent::new(KeyCode::Char(ch), mods)),
-                Some(Action::Close)
-            );
-        }
-        assert_eq!(k.action(false, KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL)), None);
-    }
-    #[test]
-    fn duplicate() {
-        assert!(Keys::parse(HashMap::from([("split_right".into(), "prefix+m".into())])).is_err());
-    }
-}
+#[path = "../tests/config_keys.rs"]
+mod tests;
 
 fn config_home() -> Option<PathBuf> {
     #[cfg(windows)]
@@ -292,63 +256,13 @@ fn config_home() -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod cwd_tests {
-    use super::*;
-    #[test]
-    fn cwd_defaults_and_override() {
-        assert_eq!(toml::from_str::<File>("").unwrap().split_cwd, SplitCwd::Current);
-        assert_eq!(
-            toml::from_str::<File>("split_cwd = \"startup\"").unwrap().split_cwd,
-            SplitCwd::Startup
-        );
-        assert!(toml::from_str::<File>("split_cwd = \"invalid\"").is_err());
-    }
-}
+#[path = "../tests/config_cwd.rs"]
+mod cwd_tests;
 
 #[cfg(test)]
-mod quit_tests {
-    use super::*;
-    #[test]
-    fn quit_default_and_custom() {
-        let k = Keys::parse(HashMap::new()).unwrap();
-        let mods = KeyModifiers::SHIFT
-            | if cfg!(target_os = "macos") { KeyModifiers::CONTROL } else { KeyModifiers::ALT };
-        for ch in ['q', 'Q'] {
-            assert_eq!(k.action(false, KeyEvent::new(KeyCode::Char(ch), mods)), Some(Action::Quit));
-        }
-        assert_eq!(k.action(false, KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL)), None);
-        let k = Keys::parse(HashMap::from([("quit".into(), "prefix+q".into())])).unwrap();
-        assert_eq!(
-            k.action(true, KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)),
-            Some(Action::Quit)
-        );
-    }
-}
+#[path = "../tests/config_quit.rs"]
+mod quit_tests;
 
 #[cfg(test)]
-#[test]
-fn ssh_prefix_fallbacks_and_custom_precedence() {
-    let keys = Keys::parse(HashMap::new()).unwrap();
-    for (key, action) in [
-        ('v', Action::Right),
-        ('s', Action::Down),
-        ('w', Action::Close),
-        ('q', Action::Quit),
-        ('z', Action::Zoom),
-        ('e', Action::Equalize),
-    ] {
-        assert_eq!(
-            keys.action(true, KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE)),
-            Some(action)
-        );
-    }
-    let custom = Keys::parse(HashMap::from([
-        ("quit".into(), "".into()),
-        ("split_right".into(), "prefix+q".into()),
-    ]))
-    .unwrap();
-    assert_eq!(
-        custom.action(true, KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)),
-        Some(Action::Right)
-    );
-}
+#[path = "../tests/config_ssh.rs"]
+mod ssh_tests;
