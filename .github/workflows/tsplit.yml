@@ -24,6 +24,16 @@ jobs:
         with:
           version: 0.16.0
       - run: cargo test -p tsplit
+      - name: Install interactive smoke-test tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y vim htop ncurses-term
+      - uses: julia-actions/setup-julia@v2
+        if: runner.os == 'Linux'
+        with:
+          version: '1.10'
+      - name: Exercise Julia REPL, Vim and htop in real PTYs (Linux)
+        if: runner.os == 'Linux'
+        run: cargo test -p tsplit application_smoke:: -- --ignored --test-threads=1 --nocapture
       - run: cargo build --release -p tsplit
       - uses: actions/upload-artifact@v6
         with:

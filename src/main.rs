@@ -123,16 +123,16 @@ fn main()->Result<()>{
  let input=events::Input::start(wake_tx.clone());
  let (mut layout,paths)=restored.unwrap_or_else(||{let(l,id)=TileLayout::new();(l,HashMap::from([(id,startup.clone())]))});let s=ui.size()?;
  let mut panes=HashMap::new();for p in layout.panes(Rect::new(0,0,s.width,s.height)){let cwd=paths.get(&p.id).unwrap_or(&startup);panes.insert(p.id,Pane::new_with_wake(inner(p.rect),cwd,keys.shell.as_deref(),Some(wake_tx.clone()))?);}
- let mut dirty=true;let mut last_size=None;let mut last_save=std::time::Instant::now();
+ let mut dirty=true;let mut last_size=None;let mut last_save=std::time::Instant::now();let mut checkpoint_pending=true;
  let mut prefix=false;let mut menu:Option<Menu>=None;let mut confirm_quit=false;
  let mut zoom=false;let mut selection:Option<selection::Selection>=None;let mut border_drag:Option<interaction::BorderDrag>=None;let mut last_border:Option<(Vec<bool>,std::time::Instant)>=None;let mut app_mouse:Option<PaneId>=None;
  loop{
  let s=ui.size()?;let area=Rect::new(0,0,s.width,s.height);
  if last_size!=Some(area){dirty=true;last_size=Some(area);}
- let dead:Vec<_>=panes.iter_mut().filter_map(|(id,p)|{let dead=p.pump();let damaged=p.take_damage();if damaged&&(!zoom||*id==layout.focused()){dirty=true}dead.then_some(*id)}).collect();
- if last_save.elapsed()>=Duration::from_secs(2){save_layout(&mut store,&layout,&mut panes);last_save=std::time::Instant::now();}
+ let dead:Vec<_>=panes.iter_mut().filter_map(|(id,p)|{let dead=p.pump();let damaged=p.take_damage();checkpoint_pending|=damaged;if damaged&&(!zoom||*id==layout.focused()){dirty=true}dead.then_some(*id)}).collect();
+ if checkpoint_pending&&last_save.elapsed()>=Duration::from_secs(2){save_layout(&mut store,&layout,&mut panes);last_save=std::time::Instant::now();checkpoint_pending=false;}
  if dead.len()==panes.len(){save_layout(&mut store,&layout,&mut panes);return Ok(())}
- for id in dead{dirty=true;if panes.len()==1{save_layout(&mut store,&layout,&mut panes);return Ok(())}layout.close_pane(id);panes.remove(&id);menu=None;zoom=false;selection=None;border_drag=None;app_mouse=None;}
+ for id in dead{dirty=true;checkpoint_pending=true;if panes.len()==1{save_layout(&mut store,&layout,&mut panes);return Ok(())}layout.close_pane(id);panes.remove(&id);menu=None;zoom=false;selection=None;border_drag=None;app_mouse=None;}
  let rects=visible_panes(&layout,area,zoom);for p in &rects{panes.get_mut(&p.id).unwrap().resize(inner(p.rect))?;}
  if dirty{
  let mut err=None;
@@ -160,7 +160,7 @@ fn main()->Result<()>{
  dirty=false;
  }
  let Some(ev)=input.next(&wake_rx)? else{continue};
- if !matches!(&ev,Event::Mouse(e) if e.kind==MouseEventKind::Moved){dirty=true;}
+ if !matches!(&ev,Event::Mouse(e) if e.kind==MouseEventKind::Moved){dirty=true;checkpoint_pending=true;}
  if confirm_quit{
  match quit_decision(&ev,area){
  QuitDecision::Confirm=>{save_layout(&mut store,&layout,&mut panes);return Ok(())},

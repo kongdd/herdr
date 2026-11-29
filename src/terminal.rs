@@ -247,3 +247,42 @@ fn unicode_and_truecolor(){
  let mut row=iter.populate_cells(&mut cells).unwrap();assert!(row.next());
  assert_eq!(row.basic_data().unwrap().style.fg_color,Some(CellColor::Rgb(ghostty::RgbColor{r:12,g:34,b:56})));
 }
+
+#[cfg(all(test,unix))]
+mod application_smoke{
+ use super::*;
+ use std::time::{Duration,Instant};
+ fn wait_for(p:&mut Pane,needle:&str,timeout:u64){
+ let deadline=Instant::now()+Duration::from_secs(timeout);
+ while Instant::now()<deadline{
+ assert!(!p.pump(),"shell exited before {needle}");
+ if p.terminal.read_text_viewport((0,0),(99,29),false).unwrap_or_default().contains(needle){return}
+ thread::sleep(Duration::from_millis(50));
+ }
+ panic!("did not see {needle}; screen: {}",p.terminal.read_text_viewport((0,0),(99,29),false).unwrap_or_default());
+ }
+ fn launch()->Pane{
+ let mut p=Pane::new_with_shell(Rect::new(0,0,100,30),&std::env::current_dir().unwrap(),Some("/bin/sh")).unwrap();
+ p.send(b"printf 'TSPLIT_%s_READY\\n' SHELL\r").unwrap();wait_for(&mut p,"TSPLIT_SHELL_READY",15);p
+ }
+ #[test]
+ #[ignore = "requires installed applications; CI runs explicitly"]
+ fn interactive_vim(){
+ let mut p=launch();p.send(b"vim -Nu NONE -n -i NONE -c 'set noswapfile'\r").unwrap();wait_for(&mut p,"VIM",15);
+ p.send(b"iTSPLIT_VIM_EDIT\x1b").unwrap();wait_for(&mut p,"TSPLIT_VIM_EDIT",10);
+ p.send(b":q!\r").unwrap();p.send(b"printf 'TSPLIT_%s_EXIT\\n' VIM\r").unwrap();wait_for(&mut p,"TSPLIT_VIM_EXIT",15);
+ }
+ #[test]
+ #[ignore = "requires installed applications; CI runs explicitly"]
+ fn interactive_htop(){
+ let mut p=launch();p.send(b"TERM=xterm-256color htop\r").unwrap();wait_for(&mut p,"Tasks:",15);
+ p.send(b"q").unwrap();p.send(b"printf 'TSPLIT_%s_EXIT\\n' HTOP\r").unwrap();wait_for(&mut p,"TSPLIT_HTOP_EXIT",15);
+ }
+ #[test]
+ #[ignore = "requires installed applications; CI runs explicitly"]
+ fn interactive_julia(){
+ let mut p=launch();p.send(b"julia --startup-file=no --history-file=no --banner=no\r").unwrap();wait_for(&mut p,"julia>",60);
+ p.send(b"println(\"TSPLIT_\" * \"JULIA_OK\")\r").unwrap();wait_for(&mut p,"TSPLIT_JULIA_OK",60);
+ p.send(b"exit()\r").unwrap();p.send(b"printf 'TSPLIT_%s_EXIT\\n' JULIA\r").unwrap();wait_for(&mut p,"TSPLIT_JULIA_EXIT",30);
+ }
+}
