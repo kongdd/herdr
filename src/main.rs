@@ -67,18 +67,18 @@ fn pane_inner(a: Rect, area: Rect) -> Rect {
 fn contains(a: Rect, x: u16, y: u16) -> bool {
     x >= a.x && y >= a.y && x < a.right() && y < a.bottom()
 }
-fn focused_border(s: &layout::SplitBorder, p: Rect) -> Rect {
-    match s.direction {
-        Direction::Horizontal if p.x == s.pos || p.right() == s.pos => Rect::new(
-            s.pos, p.y, 1, p.height,
-        )
-        .intersection(Rect::new(s.pos, s.area.y, 1, s.area.height)),
-        Direction::Vertical if p.y == s.pos || p.bottom() == s.pos => Rect::new(
-            p.x, s.pos, p.width, 1,
-        )
-        .intersection(Rect::new(s.area.x, s.pos, s.area.width, 1)),
-        _ => Rect::default(),
+/// Arms of a border cell that lie on the focused pane's perimeter.
+/// A junction cell can contain both focused and unfocused arms.
+fn focused_arms(p: Rect, x: u16, y: u16) -> u8 {
+    if p.is_empty() {
+        return 0;
     }
+    let horizontal = y == p.y || y == p.bottom();
+    let vertical = x == p.x || x == p.right();
+    u8::from(horizontal && p.x < x && x <= p.right())
+        | (u8::from(horizontal && p.x <= x && x < p.right()) << 1)
+        | (u8::from(vertical && p.y < y && y <= p.bottom()) << 2)
+        | (u8::from(vertical && p.y <= y && y < p.bottom()) << 3)
 }
 /// Box-drawing glyph per arm bitmask: left, right, up, down.
 const ARMS: [&str; 16] =
@@ -100,11 +100,6 @@ fn draw_borders(buf: &mut Buffer, splits: &[layout::SplitBorder], focused: Optio
             }
         }
     }
-    let edges: Vec<Rect> = focused
-        .into_iter()
-        .flat_map(|p| splits.iter().map(move |s| focused_border(s, p)))
-        .filter(|a| !a.is_empty())
-        .collect();
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {
             let at = |x: u16, y: u16| {
@@ -117,7 +112,10 @@ fn draw_borders(buf: &mut Buffer, splits: &[layout::SplitBorder], focused: Optio
                 | u8::from(at(x + 1, y)) << 1
                 | u8::from(at(x, y.wrapping_sub(1))) << 2
                 | u8::from(at(x, y + 1)) << 3;
-            let green = edges.iter().any(|a| contains(*a, x, y));
+            // A terminal glyph has only one foreground color. Keep mixed
+            // junctions neutral rather than highlighting an unrelated arm.
+            let green = arms != 0
+                && focused.is_some_and(|p| arms & focused_arms(p, x, y) == arms);
             if let Some(c) = buf.cell_mut((x, y)) {
                 c.set_symbol(ARMS[arms as usize]).set_fg(if green {
                     Color::Green
@@ -153,23 +151,15 @@ fn pane_content_reserves_only_internal_edges() {
 #[test]
 fn focused_border_is_limited_to_pane_edge() {
     let (mut l, left) = TileLayout::new();
-    let right = l.split_focused(Direction::Horizontal);
+    l.split_focused(Direction::Horizontal);
     l.focus_pane(left);
     let bottom = l.split_focused(Direction::Vertical);
     let area = Rect::new(0, 0, 100, 40);
-    let splits = l.splits(area);
-    let vertical = splits.iter().find(|s| s.direction == Direction::Horizontal).unwrap();
-    let horizontal = splits.iter().find(|s| s.direction == Direction::Vertical).unwrap();
-    let panes = l.panes(area);
-    let rect = |id| panes.iter().find(|p| p.id == id).unwrap().rect;
-    assert_eq!(focused_border(vertical, rect(left)), Rect::new(50, 0, 1, 20));
-    assert_eq!(focused_border(vertical, rect(bottom)), Rect::new(50, 20, 1, 20));
-    assert_eq!(focused_border(vertical, rect(right)), Rect::new(50, 0, 1, 40));
-    assert_eq!(focused_border(horizontal, rect(bottom)), Rect::new(0, 20, 50, 1));
-    assert!(focused_border(horizontal, rect(right)).is_empty());
+    assert_eq!(l.focused(), bottom);
     let buf = render_borders(&l, area);
     let at = |x, y| (buf[(x, y)].symbol().to_owned(), buf[(x, y)].fg);
-    assert_eq!(at(50, 20), ("┤".to_owned(), Color::Green));
+    assert_eq!(at(50, 20), ("┤".to_owned(), Color::Gray));
+    assert_eq!(at(50, 21), ("│".to_owned(), Color::Green));
     assert_eq!(at(49, 20), ("─".to_owned(), Color::Green));
     assert_eq!(at(50, 19), ("│".to_owned(), Color::Gray));
     assert_eq!(at(51, 20), (" ".to_owned(), Color::Reset));
@@ -849,8 +839,7 @@ fn grid(buf: &Buffer, area: Rect) -> String {
 }
 #[cfg(test)]
 #[test]
-fn focused_edges_are_continuous() {
-    // '#' marks a focused border cell, '+' a normal one, '.' the pane area.
+fn mixed_junctions_keep_their_shape_without_highlight_bleed() {
     let area = Rect::new(0, 0, 12, 6);
     let mut layouts = Vec::new();
     let (mut quad, _) = TileLayout::new();
@@ -868,7 +857,7 @@ fn focused_edges_are_continuous() {
             " . . . . . .│. . . . . .",
             " . . . . . .│. . . . . .",
             " . . . . . .│. . . . . .",
-            "─G─G─G─G─G─G┼G─.─.─.─.─.",
+            "─G─G─G─G─G─G┼.─.─.─.─.─.",
             " . . . . . .│G . . . . .",
             " . . . . . .│G . . . . .",
         ],
@@ -876,7 +865,7 @@ fn focused_edges_are_continuous() {
             " . . . . . .│. . . . . .",
             " . . . . . .│. . . . . .",
             " . . . . . .│. . . . . .",
-            " . . . . . .├G─G─G─G─G─G",
+            " . . . . . .├.─G─G─G─G─G",
             " . . . . . .│G . . . . .",
             " . . . . . .│G . . . . .",
         ],
@@ -886,4 +875,100 @@ fn focused_edges_are_continuous() {
         layouts.iter().map(|l| grid(&render_borders(l, area), area)).collect::<Vec<_>>(),
         expected
     );
+}
+
+#[cfg(test)]
+#[test]
+fn junction_highlight_is_correct_for_every_focused_pane() {
+    // Exercise both even and odd dimensions, including a nonzero buffer origin.
+    for area in [Rect::new(0, 0, 12, 8), Rect::new(3, 2, 15, 9)] {
+        for direction in [Direction::Horizontal, Direction::Vertical] {
+            for children in [1_u8, 2, 3] {
+                let (mut l, first) = TileLayout::new();
+                let second = l.split_focused(direction);
+                let perpendicular = match direction {
+                    Direction::Horizontal => Direction::Vertical,
+                    Direction::Vertical => Direction::Horizontal,
+                };
+                if children & 1 != 0 {
+                    l.focus_pane(first);
+                    l.split_focused(perpendicular);
+                }
+                if children & 2 != 0 {
+                    l.focus_pane(second);
+                    l.split_focused(perpendicular);
+                }
+
+                let pos = l.splits(area)[0].pos;
+                let mid_x = area.x + area.width.div_ceil(2);
+                let mid_y = area.y + area.height.div_ceil(2);
+                let (x, y, glyph) = match (direction, children) {
+                    (Direction::Horizontal, 1) => (pos, mid_y, "┤"),
+                    (Direction::Horizontal, 2) => (pos, mid_y, "├"),
+                    (Direction::Vertical, 1) => (mid_x, pos, "┴"),
+                    (Direction::Vertical, 2) => (mid_x, pos, "┬"),
+                    (Direction::Horizontal, _) => (pos, mid_y, "┼"),
+                    (Direction::Vertical, _) => (mid_x, pos, "┼"),
+                };
+
+                for pane in l.panes(area) {
+                    l.focus_pane(pane.id);
+                    let buf = render_borders(&l, area);
+                    assert_eq!(buf[(x, y)].symbol(), glyph);
+                    assert_eq!(buf[(x, y)].fg, Color::Gray);
+
+                    // The four neighboring cells retain their original
+                    // geometry, and highlight only the focused pane's edges.
+                    let p = pane.rect;
+                    for (nx, ny, exists, on_edge, symbol) in [
+                        (x - 1, y, glyph != "├",
+                            (y == p.y || y == p.bottom()) && p.x < x && p.right() >= x, "─"),
+                        (x + 1, y, glyph != "┤",
+                            (y == p.y || y == p.bottom()) && p.x <= x && p.right() > x, "─"),
+                        (x, y - 1, glyph != "┬",
+                            (x == p.x || x == p.right()) && p.y < y && p.bottom() >= y, "│"),
+                        (x, y + 1, glyph != "┴",
+                            (x == p.x || x == p.right()) && p.y <= y && p.bottom() > y, "│"),
+                    ] {
+                        let c = &buf[(nx, ny)];
+                        assert_eq!(c.symbol(), if exists { symbol } else { " " });
+                        assert_eq!(c.fg, if !exists { Color::Reset } else if on_edge {
+                            Color::Green
+                        } else {
+                            Color::Gray
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn straight_dividers_remain_green_on_both_sides() {
+    let area = Rect::new(3, 2, 13, 9);
+    for direction in [Direction::Horizontal, Direction::Vertical] {
+        let (mut l, first) = TileLayout::new();
+        let second = l.split_focused(direction);
+        let pos = l.splits(area)[0].pos;
+        for id in [first, second] {
+            l.focus_pane(id);
+            let buf = render_borders(&l, area);
+            match direction {
+                Direction::Horizontal => {
+                    for y in area.y..area.bottom() {
+                        assert_eq!(buf[(pos, y)].symbol(), "│");
+                        assert_eq!(buf[(pos, y)].fg, Color::Green);
+                    }
+                }
+                Direction::Vertical => {
+                    for x in area.x..area.right() {
+                        assert_eq!(buf[(x, pos)].symbol(), "─");
+                        assert_eq!(buf[(x, pos)].fg, Color::Green);
+                    }
+                }
+            }
+        }
+    }
 }
